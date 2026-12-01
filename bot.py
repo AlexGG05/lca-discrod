@@ -142,7 +142,7 @@ MESSAGES = {
     'rules': '🇩🇪 Respektvoller Umgang, realistisches Fahren, Plattformregeln beachten. Kein Racing, keine absichtlichen Kollisionen, keine Belästigung. Interne Informationen vertraulich halten.\n🇬🇧 Be respectful, drive realistically, follow platform rules. No racing, deliberate collisions or harassment. Keep internal information confidential.',
     'about-lca': '🇩🇪 Internationale virtuelle Spedition mit LKW-, Begleit- und Busflotte.\n🇬🇧 International virtual transport company with Truck, Escort and Bus fleets.\n**Driven Beyond Borders**',
     'company-structure': 'CEO → COO → Group Management / Fleet Managers → Dispatchers → Drivers.\nAll divisions belong to LCA Transport Group.',
-    'official-links': '🌐 https://lcatransport.com\n💬 https://discord.gg/gspvFCtzJ7',
+    'official-links': '**Official Links / Offizielle Links**\n🌐 Website: https://lcatransport.com\n💬 Discord: https://discord.gg/yp2PFABAzh\n🚛 HaulMP: https://vtc.haulmp.com/lca',
     'requirements': '🇩🇪 Freundliches Auftreten, Teamfähigkeit, Plattformregeln und sieben Tage Probezeit.\n🇬🇧 Respect, teamwork, platform rules and a seven-day trial.',
     'how-to-apply': '🇩🇪 Bewerbungsticket öffnen, Profil, Erfahrung und Wunschflotte angeben.\n🇬🇧 Open an application ticket and provide your profile, experience and preferred fleet.',
     'select-roles': '🇩🇪 Wähle deine Sprachen, Plattformen und Benachrichtigungen.\n🇬🇧 Choose your languages, platforms and notifications.',
@@ -298,7 +298,9 @@ async def publish_panels(g):
         saved = DB.execute('SELECT message_id FROM panels WHERE channel_id=?', (c.id,)).fetchone()
         if saved:
             try:
-                await c.fetch_message(saved[0])
+                existing = await c.fetch_message(saved[0])
+                if key == 'official-links' and existing.author.id == bot.user.id and existing.content != text:
+                    await existing.edit(content=text)
                 continue
             except discord.NotFound:
                 DB.execute('DELETE FROM panels WHERE channel_id=?', (c.id,))
