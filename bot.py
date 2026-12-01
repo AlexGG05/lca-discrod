@@ -262,6 +262,20 @@ async def ensure_channels(g):
             elif APPLY_EXISTING:
                 await c.edit(overwrites=permissions)
 
+    # Additional read-only staff reference, separate from the original 95-channel baseline.
+    cat = discord.utils.get(g.categories, name='STAFF AREA')
+    name = '🤖・command-reference'
+    existing = discord.utils.get(cat.channels, name=name) if cat else None
+    LOG.info('%s TEXT %s', 'EXISTS' if existing else 'CREATE', name)
+    if not DRY_RUN and cat:
+        permissions = overwrites(g, STAFF, readonly=True)
+        if not existing:
+            await g.create_text_channel(name, category=cat, overwrites=permissions)
+        elif APPLY_EXISTING:
+            await existing.edit(overwrites=permissions)
+
+MESSAGES['command-reference'] = "**🛠️ LCA Bot – Command Reference / Befehlsübersicht**\n\n`/verify` — Regeln akzeptieren / Accept rules (everyone)\n`/trial member fleet` — 7 Tage Probezeit starten / Start 7-day trial (CEO, COO, HR)\n`/promote member` — Nach 7 Tagen aufnehmen / Approve after 7 days (CEO, COO, HR, responsible Fleet Manager)\n`/fleet member fleet` — Hauptflotte wechseln / Change primary fleet (CEO, COO, HR)\n`/absence on_leave` — Abwesenheit setzen / Toggle leave (LCA Member)\n`/close` — Ticket schließen / Close ticket (ticket owner or assigned staff)\n`/template` — Servervorlage aktualisieren / Sync server template (CEO, COO)\n\n**Flotten / Fleets:** Truck, Escort, Bus.\nBefehle im jeweiligen passenden Kanal ausführen / Run commands in the appropriate channel."
+
 
 OFFICIAL_MESSAGES = {
     'about-lca': ["## 🇩🇪 Über LCA Transport Group\n\n🚛 **Dein Truck. Dein Abenteuer. Unser Team.**\n\nWillkommen bei der LCA Transport Group! Wir sind eine internationale virtuelle Spedition für Euro Truck Simulator 2 und TruckersMP mit Hauptsitz in Deutschland (Berlin/Bremen).\n\nOb gemütliche Landstraßen, lange Autobahnfahrten oder gemeinsame Konvois – bei uns verbindet uns die Leidenschaft für den virtuellen Transport.\n\n### 💙 Was dich bei uns erwartet:\n\n• **Entspanntes Fahren:** Fahre, wann du Zeit und Lust hast. Der Spaß steht im Vordergrund.\n• **Gemeinsam oder alleine:** Ob Singleplayer oder Multiplayer – du entscheidest.\n• **Gemeinsame Konvois:** Erkunde Europas Straßen zusammen mit anderen Fahrern.\n• **Eine starke Gemeinschaft:** Freundlichkeit, Zusammenhalt und gegenseitiger Respekt.\n• **Realistisches Fahren:** Professionalität statt Raserei.\n• **Internationale Community:** Gemeinsam unterwegs, unabhängig von Herkunft und Landesgrenzen.\n\n### 🛣️ Unsere Philosophie\n\nBei uns geht es nicht darum, möglichst schnell ans Ziel zu kommen. Wir legen Wert auf sauberes, realistisches und rücksichtsvolles Fahren.\n\nEgal, ob du gerade erst angefangen hast oder bereits tausende Kilometer hinter dir liegen – bei uns bist du herzlich willkommen!\n\n### 🔑 Bereit für deine nächste Tour?\n\nBewirb dich direkt über unser Firmenprofil und werde Teil der LCA Transport Group!\n\n🌐 Website: https://lcatransport.com\n\n**LCA Transport Group – Driven Beyond Borders.**", "## 🇬🇧 About LCA Transport Group\n\n🚛 **Your Truck. Your Adventure. Our Team.**\n\nWelcome to LCA Transport Group! We are an international virtual trucking company for Euro Truck Simulator 2 and TruckersMP, based in Germany (Berlin/Bremen).\n\nWhether it's peaceful country roads, long highway journeys or exciting convoys – we share a passion for virtual trucking.\n\n### 💙 What you can expect:\n\n• **Relaxed driving:** Drive whenever you have the time and feel like it. Enjoyment comes first.\n• **Solo or together:** Singleplayer or multiplayer – the choice is yours.\n• **Group convoys:** Explore European roads alongside fellow drivers.\n• **A strong community:** Friendliness, teamwork and mutual respect.\n• **Realistic driving:** Professionalism over racing.\n• **International community:** Bringing drivers together across borders.\n\n### 🛣️ Our philosophy\n\nIt's not about reaching your destination as quickly as possible. We value clean, realistic and respectful driving.\n\nWhether you're a beginner or an experienced driver with thousands of kilometres behind you – everyone is welcome!\n\n### 🔑 Ready for your next journey?\n\nApply directly through our company profile and become part of LCA Transport Group!\n\n🌐 Website: https://lcatransport.com\n\n**LCA Transport Group – Driven Beyond Borders.**"],
@@ -299,7 +313,7 @@ async def publish_panels(g):
         if saved:
             try:
                 existing = await c.fetch_message(saved[0])
-                if key == 'official-links' and existing.author.id == bot.user.id and existing.content != text:
+                if key in ('official-links', 'command-reference') and existing.author.id == bot.user.id and existing.content != text:
                     await existing.edit(content=text)
                 continue
             except discord.NotFound:
