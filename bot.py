@@ -214,8 +214,8 @@ class TicketPanel(discord.ui.View):
 
 
 async def ensure_roles(g):
-    # Reverse creation order gives the defined hierarchy on an empty server.
-    for name in reversed(ROLES):
+    # Discord inserts each new role at the bottom; top-down creation preserves the hierarchy.
+    for name in ROLES:
         existing = role(g, name)
         LOG.info('%s ROLE %s', 'EXISTS' if existing else 'CREATE', name)
         if DRY_RUN:
