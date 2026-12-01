@@ -1,0 +1,27 @@
+services:
+  lca-discord:
+    image: ghcr.io/alexgg05/lca-discrod:latest
+    restart: unless-stopped
+    environment:
+      DISCORD_TOKEN: ${DISCORD_TOKEN:?Set DISCORD_TOKEN in Arcane stack variables}
+      GUILD_ID: ${GUILD_ID:?Set GUILD_ID in Arcane stack variables}
+      DRY_RUN: ${DRY_RUN:-false}
+      APPLY_EXISTING: ${APPLY_EXISTING:-false}
+      DATA_DIR: /data
+    volumes:
+      - lca_discord_data:/data
+    labels:
+      com.centurylinklabs.watchtower.enable: 'true'
+      com.centurylinklabs.watchtower.scope: lca-discord
+    security_opt:
+      - no-new-privileges:true
+
+  lca-updater:
+    image: nickfedor/watchtower:latest
+    restart: unless-stopped
+    command: --label-enable --scope lca-discord --interval 300 --cleanup
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  lca_discord_data:
