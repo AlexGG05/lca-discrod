@@ -142,7 +142,7 @@ MESSAGES = {
     'rules': '🇩🇪 Respektvoller Umgang, realistisches Fahren, Plattformregeln beachten. Kein Racing, keine absichtlichen Kollisionen, keine Belästigung. Interne Informationen vertraulich halten.\n🇬🇧 Be respectful, drive realistically, follow platform rules. No racing, deliberate collisions or harassment. Keep internal information confidential.',
     'about-lca': '🇩🇪 Internationale virtuelle Spedition mit LKW-, Begleit- und Busflotte.\n🇬🇧 International virtual transport company with Truck, Escort and Bus fleets.\n**Driven Beyond Borders**',
     'company-structure': 'CEO → COO → Group Management / Fleet Managers → Dispatchers → Drivers.\nAll divisions belong to LCA Transport Group.',
-    'official-links': '**Official Links / Offizielle Links**\n🌐 Website: https://lcatransport.com\n💬 Discord: https://discord.gg/yp2PFABAzh\n🚛 HaulMP: https://vtc.haulmp.com/lca',
+    'official-links': '**Official Links / Offizielle Links**\n🌐 Website: https://lcatransport.com\n💬 Discord: https://discord.gg/yp2PFABAzh\n🚛 TruckersMP: https://truckersmp.com/vtc/89370\n🚛 HaulMP: https://vtc.haulmp.com/lca',
     'requirements': '🇩🇪 Freundliches Auftreten, Teamfähigkeit, Plattformregeln und sieben Tage Probezeit.\n🇬🇧 Respect, teamwork, platform rules and a seven-day trial.',
     'how-to-apply': '🇩🇪 Bewerbungsticket öffnen, Profil, Erfahrung und Wunschflotte angeben.\n🇬🇧 Open an application ticket and provide your profile, experience and preferred fleet.',
     'select-roles': '🇩🇪 Wähle deine Sprachen, Plattformen und Benachrichtigungen.\n🇬🇧 Choose your languages, platforms and notifications.',
