@@ -284,6 +284,24 @@ OFFICIAL_MESSAGES = {
 DB.execute('CREATE TABLE IF NOT EXISTS official_panels(channel_id INTEGER, part INTEGER, message_id INTEGER NOT NULL, PRIMARY KEY(channel_id, part))')
 
 
+async def publish_company_structure(g):
+    c = chan(g, 'company-structure')
+    path = DATA / 'company-structure.webp'
+    if not c or not path.is_file():
+        LOG.warning('Company structure image missing: %s', path)
+        return
+    saved = DB.execute('SELECT message_id FROM official_panels WHERE channel_id=? AND part=?', (c.id, 99)).fetchone()
+    if saved:
+        try:
+            m = await c.fetch_message(saved[0])
+            if m.author.id == bot.user.id and m.attachments:
+                return
+        except discord.NotFound:
+            pass
+    m = await c.send(file=discord.File(path, filename='company-structure.webp'), allowed_mentions=discord.AllowedMentions.none(), silent=True)
+    DB.execute('INSERT OR REPLACE INTO official_panels VALUES (?,?,?)', (c.id, 99, m.id))
+
+
 async def publish_panels(g):
     for key, text in MESSAGES.items():
         c = chan(g, key)
@@ -500,6 +518,7 @@ async def on_ready():
         bot.add_view(TicketPanel())
         await bot.tree.sync(guild=guild_commands)
         await publish_panels(g)
+        await publish_company_structure(g)
         await sync_template(g)
         reminders.start()
         await audit(g, 'system-status', '✅ LCA Discord Bot online')
