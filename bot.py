@@ -1,0 +1,475 @@
+"""LCA Transport Group: safe Discord bootstrap and persistent management bot."""
+import asyncio
+import io
+import logging
+import os
+import re
+import sqlite3
+import time
+from pathlib import Path
+
+import discord
+from discord import app_commands
+from discord.ext import commands, tasks
+from config import *
+
+logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
+LOG = logging.getLogger('lca')
+GUILD_ID = int(os.environ['GUILD_ID'])
+DRY_RUN = os.getenv('DRY_RUN', 'true').lower() in ('true', '1', 'yes')
+APPLY_EXISTING = os.getenv('APPLY_EXISTING', 'false').lower() in ('true', '1', 'yes')
+DATA = Path(os.getenv('DATA_DIR', '/data'))
+DATA.mkdir(parents=True, exist_ok=True)
+DB = sqlite3.connect(DATA / 'lca.sqlite', isolation_level=None)
+DB.execute('PRAGMA journal_mode=WAL')
+DB.executescript("""
+CREATE TABLE IF NOT EXISTS trials(user_id INTEGER PRIMARY KEY, fleet TEXT NOT NULL, started INTEGER NOT NULL, notified INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS tickets(channel_id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, kind TEXT NOT NULL, closed INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS panels(channel_id INTEGER PRIMARY KEY, message_id INTEGER NOT NULL);
+""")
+LOCK = asyncio.Lock()
+intents = discord.Intents.default()
+intents.members = True
+bot = commands.Bot(command_prefix=commands.when_mentioned, intents=intents,
+                   allowed_mentions=discord.AllowedMentions.none())
+guild_commands = discord.Object(id=GUILD_ID)
+
+
+def role(g, name):
+    return discord.utils.get(g.roles, name=name)
+
+
+def chan(g, key):
+    return next((c for c in g.text_channels if c.name.split('・')[-1] == key), None)
+
+
+def is_staff(member, permitted):
+    return member.guild.owner_id == member.id or any(r.name in permitted for r in member.roles)
+
+
+def role_perms(name):
+    p = discord.Permissions.none()
+    if name == 'Chief Executive Officer':
+        p.administrator = True
+    elif name == 'Chief Operating Officer':
+        p.update(kick_members=True, ban_members=True, moderate_members=True,
+                 view_audit_log=True, manage_events=True, manage_channels=True)
+    elif name == 'Community Manager':
+        p.update(kick_members=True, moderate_members=True)
+    elif name == 'Event Manager':
+        p.manage_events = True
+    elif name == 'LCA Bot':
+        p.update(manage_roles=True, manage_channels=True, manage_messages=True,
+                 manage_guild=True, view_audit_log=True)
+    return p
+
+
+def overwrites(g, access=None, readonly=False, writers=(), moderators=(), public=False):
+    visible = public or access is None
+    ov = {g.default_role: discord.PermissionOverwrite(
+        view_channel=visible, read_message_history=visible,
+        send_messages=visible and not readonly, connect=visible,
+        create_public_threads=False, create_private_threads=False,
+        mention_everyone=False)}
+    for name in set((access or []) + EXEC + list(writers) + list(moderators)):
+        r = role(g, name)
+        if r:
+            ov[r] = discord.PermissionOverwrite(
+                view_channel=True, read_message_history=True,
+                send_messages=not readonly or name in writers or name in EXEC,
+                connect=True, speak=True, attach_files=True,
+                manage_messages=name in moderators, manage_threads=name in moderators,
+                move_members=name in moderators, mute_members=name in moderators,
+                deafen_members=name in moderators)
+    if g.me:
+        ov[g.me] = discord.PermissionOverwrite(
+            view_channel=True, send_messages=True, read_message_history=True,
+            manage_channels=True, manage_messages=True, attach_files=True)
+    return ov
+
+
+def channel_rights(g, index, name):
+    key = name.split('・')[-1]
+    access = ACCESS[index]
+    writers = list(EXEC)
+    moderators = list(EXEC)
+    readonly = index in (0, 13) or key in {
+        'requirements', 'how-to-apply', 'apply-now', 'internal-announcements',
+        'driver-information', 'official-skins', 'downloads-and-tools',
+        'upcoming-events', 'convoy-information', 'partner-announcements',
+        'partnership-request', 'support-information', 'create-ticket',
+        'staff-announcements', 'select-roles',
+    } or key.endswith(('-announcements', '-dispatch', '-information'))
+    if index in (2, 9):
+        moderators.append('Community Manager')
+    if index == 0 and key in ('announcements', 'about-lca'):
+        writers.append('Media Manager')
+    if index == 1:
+        writers.append('Human Resources Manager')
+    if index in (4, 5, 6):
+        f = FLEETS[index - 4]
+        moderators += [f + ' Fleet Manager', f + ' Dispatcher']
+        writers.append(f + ' Fleet Manager')
+        if key.endswith('-dispatch'):
+            writers.append(f + ' Dispatcher')
+        if 'Dispatch Office' in name:
+            access = EXEC + [f + ' Fleet Manager', f + ' Dispatcher']
+    if index == 7:
+        writers.append('Event Manager')
+        moderators.append('Event Manager')
+    if key == 'Event Control':
+        access = STAFF
+    if key == 'partnership-request':
+        access = None
+    if index == 11:
+        writers.append('Human Resources Manager')
+    if index == 10:
+        moderators += STAFF
+    return overwrites(g, access, readonly, writers, moderators)
+
+
+async def audit(g, key, message):
+    c = chan(g, key)
+    if c and not DRY_RUN:
+        try:
+            await c.send(message[:1900])
+        except discord.HTTPException:
+            LOG.exception('Cannot log to %s', key)
+
+
+MESSAGES = {
+    'welcome': '🇩🇪 Willkommen bei **LCA Transport Group**! Lerne die Regeln kennen und verifiziere dich mit /verify.\n🇬🇧 Welcome to **LCA Transport Group**! Read the rules and verify with /verify.\n**Driven Beyond Borders** 🚛 🚨 🚌',
+    'rules': '🇩🇪 Respektvoller Umgang, realistisches Fahren, Plattformregeln beachten. Kein Racing, keine absichtlichen Kollisionen, keine Belästigung. Interne Informationen vertraulich halten.\n🇬🇧 Be respectful, drive realistically, follow platform rules. No racing, deliberate collisions or harassment. Keep internal information confidential.',
+    'about-lca': '🇩🇪 Internationale virtuelle Spedition mit LKW-, Begleit- und Busflotte.\n🇬🇧 International virtual transport company with Truck, Escort and Bus fleets.\n**Driven Beyond Borders**',
+    'company-structure': 'CEO → COO → Group Management / Fleet Managers → Dispatchers → Drivers.\nAll divisions belong to LCA Transport Group.',
+    'official-links': '🌐 https://lcatransport.com\n💬 https://discord.gg/gspvFCtzJ7',
+    'requirements': '🇩🇪 Freundliches Auftreten, Teamfähigkeit, Plattformregeln und sieben Tage Probezeit.\n🇬🇧 Respect, teamwork, platform rules and a seven-day trial.',
+    'how-to-apply': '🇩🇪 Bewerbungsticket öffnen, Profil, Erfahrung und Wunschflotte angeben.\n🇬🇧 Open an application ticket and provide your profile, experience and preferred fleet.',
+    'select-roles': '🇩🇪 Wähle deine Sprachen, Plattformen und Benachrichtigungen.\n🇬🇧 Choose your languages, platforms and notifications.',
+    'apply-now': '🇩🇪 Bewerben / 🇬🇧 Apply using the menu below.',
+    'create-ticket': '🇩🇪 Support-Ticket öffnen / 🇬🇧 Open a support ticket.',
+    'partnership-request': '🇩🇪 Partnerschaft anfragen / 🇬🇧 Request a partnership.',
+}
+
+
+class RolePanel(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+        select = discord.ui.Select(custom_id='lca:roles:v1', placeholder='Rollen auswählen / Select roles',
+                                   min_values=0, max_values=len(SELF),
+                                   options=[discord.SelectOption(label=s) for s in SELF])
+        select.callback = self.select_roles
+        self.add_item(select)
+
+    async def select_roles(self, interaction):
+        if DRY_RUN:
+            return await interaction.response.send_message('Dry-run active', ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        picked = set(interaction.data.get('values', []))
+        to_add = [role(interaction.guild, n) for n in picked if role(interaction.guild, n) and role(interaction.guild, n) not in interaction.user.roles]
+        to_remove = [r for r in interaction.user.roles if r.name in SELF and r.name not in picked]
+        if to_add:
+            await interaction.user.add_roles(*to_add, reason='LCA self-role panel')
+        if to_remove:
+            await interaction.user.remove_roles(*to_remove, reason='LCA self-role panel')
+        await interaction.followup.send('✅ Rollen aktualisiert / Roles updated', ephemeral=True)
+
+
+class TicketPanel(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+        select = discord.ui.Select(custom_id='lca:ticket:v1', placeholder='Ticket auswählen / Choose ticket',
+                                   options=[discord.SelectOption(label=s) for s in TICKETS])
+        select.callback = self.open_ticket
+        self.add_item(select)
+
+    async def open_ticket(self, interaction):
+        if DRY_RUN:
+            return await interaction.response.send_message('Dry-run active', ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        kind = interaction.data['values'][0]
+        g = interaction.guild
+        async with LOCK:
+            if DB.execute('SELECT 1 FROM tickets WHERE owner_id=? AND kind=? AND closed=0',
+                          (interaction.user.id, kind)).fetchone():
+                return await interaction.followup.send('Ticket bereits offen / Ticket already open', ephemeral=True)
+            permissions = overwrites(g, TICKETS[kind])
+            permissions[g.default_role] = discord.PermissionOverwrite(view_channel=False)
+            permissions[interaction.user] = discord.PermissionOverwrite(
+                view_channel=True, send_messages=True, read_message_history=True, attach_files=True)
+            category = discord.utils.get(g.categories, name='SUPPORT')
+            clean = re.sub('[^a-z0-9-]', '-', kind.lower().replace(' ', '-'))
+            c = await g.create_text_channel(f'ticket-{interaction.user.id}-{clean}',
+                                            category=category, overwrites=permissions,
+                                            reason='LCA private support ticket')
+            DB.execute('INSERT INTO tickets VALUES (?,?,?,0)', (c.id, interaction.user.id, kind))
+            if kind == 'Driver Application':
+                applicant = role(g, 'Applicant')
+                if applicant and not is_staff(interaction.user, ACTIVE):
+                    await interaction.user.add_roles(applicant, reason='LCA application')
+            await c.send('🇩🇪 Beschreibe dein Anliegen. Bei Bewerbung: Name, Spielprofil, bevorzugte Flotte und Erfahrung.\n'
+                         '🇬🇧 Describe your request. For applications: name, game profile, preferred fleet and experience.')
+            await audit(g, 'ticket-logs', f'Ticket created: {c.mention}, category: {kind}, member: {interaction.user.id}')
+            await interaction.followup.send(f'✅ {c.mention}', ephemeral=True)
+
+
+async def ensure_roles(g):
+    # Reverse creation order gives the defined hierarchy on an empty server.
+    for name in reversed(ROLES):
+        existing = role(g, name)
+        LOG.info('%s ROLE %s', 'EXISTS' if existing else 'CREATE', name)
+        if DRY_RUN:
+            continue
+        kwargs = dict(colour=discord.Colour(COLORS.get(name, 0x95a5a6)),
+                      permissions=role_perms(name),
+                      hoist=name in STAFF + DRIVERS + ['Trial Driver', 'VTC Partner', 'Community Member'],
+                      mentionable=False)
+        if existing and APPLY_EXISTING and not existing.managed:
+            await existing.edit(**kwargs, reason='LCA authorized permission sync')
+        elif not existing:
+            await g.create_role(name=name, **kwargs, reason='LCA initial bootstrap')
+
+
+async def ensure_channels(g):
+    for i, (name, channels) in enumerate(CATS.items()):
+        cat = discord.utils.get(g.categories, name=name)
+        LOG.info('%s CATEGORY %s', 'EXISTS' if cat else 'CREATE', name)
+        if not DRY_RUN:
+            if not cat:
+                cat = await g.create_category(name, overwrites=overwrites(g, ACCESS[i]))
+            elif APPLY_EXISTING:
+                await cat.edit(overwrites=overwrites(g, ACCESS[i]))
+        for raw in channels:
+            voice = raw.startswith('v:')
+            label = '🔊 ' + raw[2:] if voice else raw
+            c = discord.utils.get(cat.channels, name=label) if cat else None
+            LOG.info('%s %s %s', 'EXISTS' if c else 'CREATE', 'VOICE' if voice else 'TEXT', label)
+            if DRY_RUN:
+                continue
+            permissions = channel_rights(g, i, label)
+            if not c:
+                make = g.create_voice_channel if voice else g.create_text_channel
+                await make(label, category=cat, overwrites=permissions)
+            elif APPLY_EXISTING:
+                await c.edit(overwrites=permissions)
+
+
+async def publish_panels(g):
+    for key, text in MESSAGES.items():
+        c = chan(g, key)
+        if not c:
+            continue
+        view = RolePanel() if key == 'select-roles' else TicketPanel() if key in ('apply-now', 'create-ticket', 'partnership-request') else None
+        saved = DB.execute('SELECT message_id FROM panels WHERE channel_id=?', (c.id,)).fetchone()
+        if saved:
+            try:
+                await c.fetch_message(saved[0])
+                continue
+            except discord.NotFound:
+                DB.execute('DELETE FROM panels WHERE channel_id=?', (c.id,))
+        m = await c.send(text, view=view)
+        DB.execute('INSERT OR REPLACE INTO panels VALUES (?,?)', (c.id, m.id))
+
+
+async def sync_template(g):
+    try:
+        templates = await g.templates()
+        existing = next((t for t in templates if t.name == 'LCA Transport Group'), None)
+        template = await existing.sync() if existing else await g.create_template(
+            name='LCA Transport Group', description='Driven Beyond Borders')
+        LOG.info('Native Discord template: %s', template.url)
+        return template.url
+    except (discord.HTTPException, discord.Forbidden) as exc:
+        LOG.warning('Template not available: %s', exc)
+        return None
+
+
+@bot.tree.command(name='verify', description='Regeln akzeptieren / Accept rules', guild=guild_commands)
+async def verify(interaction: discord.Interaction):
+    if DRY_RUN or interaction.user.pending:
+        return await interaction.response.send_message('Regelprüfung abschließen / Complete rule screening first', ephemeral=True)
+    await interaction.response.defer(ephemeral=True)
+    add = role(interaction.guild, 'Community Member')
+    guest = role(interaction.guild, 'Guest')
+    if add:
+        await interaction.user.add_roles(add, reason='LCA verification')
+    if guest and guest in interaction.user.roles:
+        await interaction.user.remove_roles(guest, reason='LCA verification')
+    await interaction.followup.send('✅ Verifiziert / Verified', ephemeral=True)
+
+
+@bot.tree.command(name='trial', description='Sieben Tage Probezeit starten / Start trial', guild=guild_commands)
+@app_commands.choices(fleet=[app_commands.Choice(name=f, value=f) for f in FLEETS])
+async def trial(interaction: discord.Interaction, member: discord.Member, fleet: app_commands.Choice[str]):
+    if DRY_RUN or not is_staff(interaction.user, HR):
+        return await interaction.response.send_message('Keine Berechtigung / Not permitted', ephemeral=True)
+    await interaction.response.defer(ephemeral=True)
+    for name in ('Trial Driver', 'Community Member'):
+        r = role(interaction.guild, name)
+        if r:
+            await member.add_roles(r)
+    remove = [r for r in member.roles if r.name in ('Applicant', 'Guest')]
+    if remove:
+        await member.remove_roles(*remove)
+    DB.execute('INSERT OR REPLACE INTO trials VALUES (?,?,?,0)', (member.id, fleet.value, int(time.time())))
+    await audit(interaction.guild, 'trial-drivers', f'{member.mention}: {fleet.value} trial started')
+    await interaction.followup.send('✅ Probezeit gestartet / Trial started', ephemeral=True)
+
+
+@bot.tree.command(name='promote', description='Fahrer nach Probezeit aufnehmen / Approve driver', guild=guild_commands)
+async def promote(interaction: discord.Interaction, member: discord.Member):
+    row = DB.execute('SELECT fleet, started FROM trials WHERE user_id=?', (member.id,)).fetchone()
+    allowed_names = HR + ([row[0] + ' Fleet Manager'] if row else [])
+    if DRY_RUN or not row or time.time() - row[1] < 604800 or not is_staff(interaction.user, allowed_names):
+        return await interaction.response.send_message('Probezeit nicht beendet oder keine Berechtigung / Not permitted', ephemeral=True)
+    await interaction.response.defer(ephemeral=True)
+    remove = [r for r in member.roles if r.name in DRIVERS + ['Trial Driver', 'Applicant']]
+    if remove:
+        await member.remove_roles(*remove)
+    await member.add_roles(role(interaction.guild, 'LCA Member'), role(interaction.guild, row[0] + ' Driver'))
+    DB.execute('DELETE FROM trials WHERE user_id=?', (member.id,))
+    await audit(interaction.guild, 'promotions', f'{member.mention} → {row[0]} Driver')
+    await interaction.followup.send('✅ Fahrer aufgenommen / Driver approved', ephemeral=True)
+
+
+@bot.tree.command(name='fleet', description='Hauptflotte ändern / Change primary fleet', guild=guild_commands)
+@app_commands.choices(fleet=[app_commands.Choice(name=f, value=f) for f in FLEETS])
+async def fleet(interaction: discord.Interaction, member: discord.Member, fleet: app_commands.Choice[str]):
+    if DRY_RUN or not is_staff(interaction.user, HR) or not any(r.name == 'LCA Member' for r in member.roles):
+        return await interaction.response.send_message('Keine Berechtigung / Not permitted', ephemeral=True)
+    await interaction.response.defer(ephemeral=True)
+    remove = [r for r in member.roles if r.name in DRIVERS]
+    if remove:
+        await member.remove_roles(*remove)
+    await member.add_roles(role(interaction.guild, fleet.value + ' Driver'))
+    await audit(interaction.guild, 'member-logs', f'{member.mention} switched to {fleet.value}')
+    await interaction.followup.send('✅ Flotte geändert / Fleet updated', ephemeral=True)
+
+
+@bot.tree.command(name='absence', description='Abwesenheit setzen / Toggle absence', guild=guild_commands)
+async def absence(interaction: discord.Interaction, on_leave: bool):
+    if DRY_RUN or not any(r.name == 'LCA Member' for r in interaction.user.roles):
+        return await interaction.response.send_message('Nur Mitglieder / Members only', ephemeral=True)
+    await interaction.response.defer(ephemeral=True)
+    marker = role(interaction.guild, 'On Leave')
+    await (interaction.user.add_roles if on_leave else interaction.user.remove_roles)(marker)
+    await interaction.followup.send('✅ Aktualisiert / Updated', ephemeral=True)
+
+
+@bot.tree.command(name='close', description='Ticket schließen / Close ticket', guild=guild_commands)
+async def close(interaction: discord.Interaction):
+    row = DB.execute('SELECT owner_id, kind FROM tickets WHERE channel_id=? AND closed=0',
+                     (interaction.channel_id,)).fetchone()
+    if DRY_RUN or not row or not (row[0] == interaction.user.id or is_staff(interaction.user, TICKETS[row[1]])):
+        return await interaction.response.send_message('Kein offenes Ticket / Not permitted', ephemeral=True)
+    await interaction.response.defer(ephemeral=True)
+    lines = []
+    async for msg in interaction.channel.history(limit=None, oldest_first=True):
+        lines.append(f'{msg.created_at.isoformat()} {msg.author.id}: {msg.content} ' + ' '.join(a.url for a in msg.attachments))
+    content = '\n'.join(lines)
+    path = DATA / f'ticket-{interaction.channel_id}.txt'
+    path.write_text(content, encoding='utf8')
+    log_channel = chan(interaction.guild, 'ticket-logs')
+    if log_channel:
+        await log_channel.send(f'Ticket {interaction.channel_id}: {row[1]} closed by {interaction.user.id}',
+                               file=discord.File(io.BytesIO(content.encode()), filename=f'ticket-{interaction.channel_id}.txt'))
+    owner = interaction.guild.get_member(row[0])
+    if owner:
+        await interaction.channel.set_permissions(owner, view_channel=False, send_messages=False)
+    DB.execute('UPDATE tickets SET closed=1 WHERE channel_id=?', (interaction.channel_id,))
+    await interaction.followup.send('✅ Ticket archiviert / Ticket archived', ephemeral=True)
+
+
+@bot.tree.command(name='template', description='Discord-Servervorlage aktualisieren / Sync template', guild=guild_commands)
+async def template(interaction: discord.Interaction):
+    if DRY_RUN or not is_staff(interaction.user, EXEC):
+        return await interaction.response.send_message('Keine Berechtigung / Not permitted', ephemeral=True)
+    await interaction.response.defer(ephemeral=True)
+    url = await sync_template(interaction.guild)
+    await interaction.followup.send(url or 'Servervorlage nicht verfügbar / Template unavailable', ephemeral=True)
+
+
+@tasks.loop(minutes=15)
+async def reminders():
+    g = bot.get_guild(GUILD_ID)
+    if not g or DRY_RUN:
+        return
+    now = time.time()
+    for member_id, fleet_name, started in DB.execute(
+        'SELECT user_id,fleet,started FROM trials WHERE notified=0').fetchall():
+        if now - started >= 604800:
+            await audit(g, 'trial-drivers', f'⏰ Probezeit abgeschlossen / Trial complete: <@{member_id}> ({fleet_name}). HR review required.')
+            DB.execute('UPDATE trials SET notified=1 WHERE user_id=?', (member_id,))
+
+
+@bot.event
+async def on_member_join(member):
+    if not DRY_RUN and member.guild.id == GUILD_ID and not member.bot:
+        guest = role(member.guild, 'Guest')
+        if guest:
+            await member.add_roles(guest, reason='LCA onboarding')
+        await audit(member.guild, 'member-logs', f'Joined / Beigetreten: {member.id}')
+
+
+@bot.event
+async def on_member_remove(member):
+    if not DRY_RUN and member.guild.id == GUILD_ID:
+        await audit(member.guild, 'member-logs', f'Left / Verlassen: {member.id}')
+
+
+@bot.event
+async def on_member_update(before, after):
+    if not DRY_RUN and after.guild.id == GUILD_ID and before.roles != after.roles:
+        await audit(after.guild, 'member-logs', f'Role update / Rollenänderung {after.id}: ' + ', '.join(r.name for r in after.roles))
+
+
+@bot.event
+async def on_member_ban(guild, user):
+    if not DRY_RUN and guild.id == GUILD_ID:
+        await audit(guild, 'moderation-logs', f'Ban: {user.id}')
+
+
+@bot.event
+async def on_ready():
+    if getattr(bot, '_lca_initialized', False):
+        return
+    g = bot.get_guild(GUILD_ID)
+    if not g:
+        LOG.error('Guild %s not found: check GUILD_ID and bot invitation', GUILD_ID)
+        return
+    bot._lca_initialized = True
+    LOG.info('LCA bot connected to %s; DRY_RUN=%s APPLY_EXISTING=%s', g.name, DRY_RUN, APPLY_EXISTING)
+    try:
+        await ensure_roles(g)
+        await ensure_channels(g)
+        if DRY_RUN:
+            LOG.info('Dry-run completed, no Discord objects changed.')
+            return
+        bot.add_view(RolePanel())
+        bot.add_view(TicketPanel())
+        await bot.tree.sync(guild=guild_commands)
+        await publish_panels(g)
+        await sync_template(g)
+        reminders.start()
+        await audit(g, 'system-status', '✅ LCA Discord Bot online')
+        LOG.info('LCA Discord Bot ready')
+    except Exception:
+        bot._lca_initialized = False
+        LOG.exception('Bootstrap failed; fix permissions and restart container')
+        raise
+
+
+@bot.tree.error
+async def on_tree_error(interaction, err):
+    LOG.exception('Command failed', exc_info=err)
+    message = '❌ Fehler / Error. Please contact staff.'
+    if interaction.response.is_done():
+        await interaction.followup.send(message, ephemeral=True)
+    else:
+        await interaction.response.send_message(message, ephemeral=True)
+
+
+if __name__ == '__main__':
+    if not os.getenv('DISCORD_TOKEN'):
+        raise RuntimeError('DISCORD_TOKEN missing')
+    bot.run(os.environ['DISCORD_TOKEN'])
