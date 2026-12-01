@@ -263,10 +263,36 @@ async def ensure_channels(g):
                 await c.edit(overwrites=permissions)
 
 
+OFFICIAL_MESSAGES = {
+    'about-lca': ["## 🇩🇪 Über LCA Transport Group\n\n🚛 **Dein Truck. Dein Abenteuer. Unser Team.**\n\nWillkommen bei der LCA Transport Group! Wir sind eine internationale virtuelle Spedition für Euro Truck Simulator 2 und TruckersMP mit Hauptsitz in Deutschland (Berlin/Bremen).\n\nOb gemütliche Landstraßen, lange Autobahnfahrten oder gemeinsame Konvois – bei uns verbindet uns die Leidenschaft für den virtuellen Transport.\n\n### 💙 Was dich bei uns erwartet:\n\n• **Entspanntes Fahren:** Fahre, wann du Zeit und Lust hast. Der Spaß steht im Vordergrund.\n• **Gemeinsam oder alleine:** Ob Singleplayer oder Multiplayer – du entscheidest.\n• **Gemeinsame Konvois:** Erkunde Europas Straßen zusammen mit anderen Fahrern.\n• **Eine starke Gemeinschaft:** Freundlichkeit, Zusammenhalt und gegenseitiger Respekt.\n• **Realistisches Fahren:** Professionalität statt Raserei.\n• **Internationale Community:** Gemeinsam unterwegs, unabhängig von Herkunft und Landesgrenzen.\n\n### 🛣️ Unsere Philosophie\n\nBei uns geht es nicht darum, möglichst schnell ans Ziel zu kommen. Wir legen Wert auf sauberes, realistisches und rücksichtsvolles Fahren.\n\nEgal, ob du gerade erst angefangen hast oder bereits tausende Kilometer hinter dir liegen – bei uns bist du herzlich willkommen!\n\n### 🔑 Bereit für deine nächste Tour?\n\nBewirb dich direkt über unser Firmenprofil und werde Teil der LCA Transport Group!\n\n🌐 Website: https://lcatransport.com\n\n**LCA Transport Group – Driven Beyond Borders.**", "## 🇬🇧 About LCA Transport Group\n\n🚛 **Your Truck. Your Adventure. Our Team.**\n\nWelcome to LCA Transport Group! We are an international virtual trucking company for Euro Truck Simulator 2 and TruckersMP, based in Germany (Berlin/Bremen).\n\nWhether it's peaceful country roads, long highway journeys or exciting convoys – we share a passion for virtual trucking.\n\n### 💙 What you can expect:\n\n• **Relaxed driving:** Drive whenever you have the time and feel like it. Enjoyment comes first.\n• **Solo or together:** Singleplayer or multiplayer – the choice is yours.\n• **Group convoys:** Explore European roads alongside fellow drivers.\n• **A strong community:** Friendliness, teamwork and mutual respect.\n• **Realistic driving:** Professionalism over racing.\n• **International community:** Bringing drivers together across borders.\n\n### 🛣️ Our philosophy\n\nIt's not about reaching your destination as quickly as possible. We value clean, realistic and respectful driving.\n\nWhether you're a beginner or an experienced driver with thousands of kilometres behind you – everyone is welcome!\n\n### 🔑 Ready for your next journey?\n\nApply directly through our company profile and become part of LCA Transport Group!\n\n🌐 Website: https://lcatransport.com\n\n**LCA Transport Group – Driven Beyond Borders.**"],
+    'rules': ["# 🇩🇪 Regelwerk\n\n## Allgemein\n\n- Das Mindestalter für die Mitgliedschaft beträgt 12 Jahre.\n- Respektiere alle Fahrer und Mitglieder.\n- Keine Beleidigungen oder toxisches Verhalten.\n- Kein unnötiges Drama.\n- Höre auf die Anweisungen des Managements und der Convoy Control.\n\n## Fahren\n\n- Keine Rennfahrer.\n- Kein gefährliches Überholen.\n- Abstand halten.\n- Konvois sauber und ruhig fahren.\n- Keine absichtlichen Crashes oder Rammen.\n- Geschwindigkeit dem Konvoi anpassen.\n- Realistisches Fahren wird bevorzugt.\n\n## Aktivität\n\n- Inaktive Mitglieder können entfernt werden.\n- Teilnahme an Konvois ist gerne gesehen.\n- Repräsentiere LCA Transport professionell.", "# 🇬🇧 Rules\n\n## General\n\n- You must be at least 12 years old to join.\n- Respect all drivers and members.\n- No insults or toxic behavior.\n- No unnecessary drama.\n- Follow instructions from management and convoy control.\n\n## Driving\n\n- No racing.\n- No dangerous overtaking.\n- Keep safe distance.\n- Drive calmly during convoys.\n- No intentional crashing or ramming.\n- Match the convoy speed.\n- Realistic driving is preferred.\n\n## Activity\n\n- Inactive members may be removed.\n- Participation in convoys is appreciated.\n- Represent LCA Transport professionally."],
+}
+DB.execute('CREATE TABLE IF NOT EXISTS official_panels(channel_id INTEGER, part INTEGER, message_id INTEGER NOT NULL, PRIMARY KEY(channel_id, part))')
+
+
 async def publish_panels(g):
     for key, text in MESSAGES.items():
         c = chan(g, key)
         if not c:
+            continue
+        if key in OFFICIAL_MESSAGES:
+            for part, body in enumerate(OFFICIAL_MESSAGES[key]):
+                assert len(body.encode('utf-16-le')) // 2 <= 2000
+                saved = DB.execute('SELECT message_id FROM official_panels WHERE channel_id=? AND part=?', (c.id, part)).fetchone()
+                if not saved and part == 0:
+                    saved = DB.execute('SELECT message_id FROM panels WHERE channel_id=?', (c.id,)).fetchone()
+                m = None
+                if saved:
+                    try:
+                        m = await c.fetch_message(saved[0])
+                    except discord.NotFound:
+                        pass
+                if m and m.author.id == bot.user.id:
+                    if m.content != body:
+                        await m.edit(content=body)
+                else:
+                    m = await c.send(body)
+                DB.execute('INSERT OR REPLACE INTO official_panels VALUES (?,?,?)', (c.id, part, m.id))
             continue
         view = RolePanel() if key == 'select-roles' else TicketPanel() if key in ('apply-now', 'create-ticket', 'partnership-request') else None
         saved = DB.execute('SELECT message_id FROM panels WHERE channel_id=?', (c.id,)).fetchone()
