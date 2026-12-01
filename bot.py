@@ -132,7 +132,7 @@ async def audit(g, key, message):
     c = chan(g, key)
     if c and not DRY_RUN:
         try:
-            await c.send(message[:1900])
+            await c.send(message[:1900], allowed_mentions=discord.AllowedMentions.none(), silent=True)
         except discord.HTTPException:
             LOG.exception('Cannot log to %s', key)
 
@@ -471,7 +471,7 @@ async def on_member_remove(member):
 @bot.event
 async def on_member_update(before, after):
     if not DRY_RUN and after.guild.id == GUILD_ID and before.roles != after.roles:
-        await audit(after.guild, 'member-logs', f'Role update / Rollenänderung {after.id}: ' + ', '.join(r.name for r in after.roles))
+        await audit(after.guild, 'member-logs', f'Role update / Rollenänderung {after.id}: ' + ', '.join(r.name for r in after.roles if not r.is_default()))
 
 
 @bot.event
