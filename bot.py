@@ -229,6 +229,15 @@ async def ensure_roles(g):
         elif not existing:
             await g.create_role(name=name, **kwargs, reason='LCA initial bootstrap')
 
+    # Assign the dedicated bot role when it is below the bot's managed role.
+    if not DRY_RUN and g.me:
+        bot_role = role(g, 'LCA Bot')
+        if bot_role and bot_role not in g.me.roles and bot_role < g.me.top_role:
+            try:
+                await g.me.add_roles(bot_role, reason='LCA bot bootstrap')
+            except discord.HTTPException as exc:
+                LOG.warning('Could not assign LCA Bot role: %s', exc)
+
 
 async def ensure_channels(g):
     for i, (name, channels) in enumerate(CATS.items()):
