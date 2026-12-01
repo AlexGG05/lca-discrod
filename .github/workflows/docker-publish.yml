@@ -27,6 +27,14 @@ jobs:
         run: |
           python -m compileall -q bot.py config.py
           python -m unittest discover -s tests -v
+      - name: Runtime import and slash-command smoke test
+        env:
+          GUILD_ID: "123456789012345678"
+          DATA_DIR: /tmp/lca-ci
+          DRY_RUN: "true"
+        run: |
+          python -m pip install -r requirements.txt
+          python -c "import bot; assert len(bot.bot.tree.get_commands(guild=bot.guild_commands)) == 7; print('Discord slash commands registered')"
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
       - name: Login to GHCR
