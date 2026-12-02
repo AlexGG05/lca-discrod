@@ -155,7 +155,18 @@ async def audit(g, key, message):
 
 
 MESSAGES = {
-    'welcome': '🇩🇪 Willkommen bei **LCA Transport Group**! Lerne die Regeln kennen und verifiziere dich mit /verify.\n🇬🇧 Welcome to **LCA Transport Group**! Read the rules and verify with /verify.\n**Driven Beyond Borders** 🚛 🚨 🚌',
+    'welcome': (
+        '🇩🇪 **Willkommen bei LCA Transport Group!**\n'
+        '1. Öffne das [Fahrerportal](https://lcatransport.com/fahrerportal?lang=de) und erstelle ein Konto oder melde dich an.\n'
+        '2. Bestätige bei der Registrierung deine E-Mail-Adresse über den Link in deinem Postfach und lege dein Passwort fest.\n'
+        '3. Melde dich im Portal an und wähle unter **Mein Konto** oder **Mein Profil** im Bereich **Discord** die Option **Discord verknüpfen**. Verwende das Discord-Konto, mit dem du auf diesem Server bist.\n'
+        '4. Bestätige gegebenenfalls die Discord-Serverregeln. Der Bot vergibt **Community Member** beim nächsten Abgleich automatisch. Weitere Portalränge werden ebenfalls mit Discord abgeglichen.\n\n'
+        '🇬🇧 **Welcome to LCA Transport Group!**\n'
+        '1. Open the [driver portal](https://lcatransport.com/fahrerportal?lang=en) to create an account or sign in.\n'
+        '2. If you registered, confirm your email using the link in your inbox and set your password.\n'
+        '3. Sign in and choose **Link Discord** in the **Discord** section under **My account** or **My profile**. Use the Discord account you joined this server with.\n'
+        '4. Accept the Discord server rules if prompted. The bot assigns **Community Member** on the next sync. Other portal ranks sync to Discord as well.'
+    ),
     'rules': '🇩🇪 Respektvoller Umgang, realistisches Fahren, Plattformregeln beachten. Kein Racing, keine absichtlichen Kollisionen, keine Belästigung. Interne Informationen vertraulich halten.\n🇬🇧 Be respectful, drive realistically, follow platform rules. No racing, deliberate collisions or harassment. Keep internal information confidential.',
     'about-lca': '🇩🇪 Internationale virtuelle Spedition mit LKW-, Begleit- und Busflotte.\n🇬🇧 International virtual transport company with Truck, Escort and Bus fleets.\n**Driven Beyond Borders**',
     'company-structure': 'CEO → COO → Group Management / Fleet Managers → Dispatchers → Drivers.\nAll divisions belong to LCA Transport Group.',
@@ -501,7 +512,7 @@ async def ensure_channels(g):
         elif APPLY_EXISTING:
             await existing.edit(overwrites=permissions)
 
-MESSAGES['command-reference'] = "**🛠️ LCA Bot – Command Reference / Befehlsübersicht**\n\n`/verify` — Regeln akzeptieren / Accept rules (everyone)\n`/trial member fleet` — 7 Tage Probezeit starten / Start 7-day trial (CEO, COO, HR)\n`/promote member` — Nach 7 Tagen aufnehmen / Approve after 7 days (CEO, COO, HR, responsible Fleet Manager)\n`/fleet member fleet` — Hauptflotte wechseln / Change primary fleet (CEO, COO, HR)\n`/absence on_leave` — Abwesenheit setzen / Toggle leave (LCA Member)\n`/close` — Ticket schließen / Close ticket (ticket owner or assigned staff)\n`/template` — Servervorlage aktualisieren / Sync server template (CEO, COO)\n\n**Flotten / Fleets:** Truck, Escort, Bus.\nBefehle im jeweiligen passenden Kanal ausführen / Run commands in the appropriate channel."
+MESSAGES['command-reference'] = "**🛠️ LCA Bot – Command Reference / Befehlsübersicht**\n\n`/trial member fleet` — 7 Tage Probezeit starten / Start 7-day trial (CEO, COO, HR)\n`/promote member` — Nach 7 Tagen aufnehmen / Approve after 7 days (CEO, COO, HR, responsible Fleet Manager)\n`/fleet member fleet` — Hauptflotte wechseln / Change primary fleet (CEO, COO, HR)\n`/absence on_leave` — Abwesenheit setzen / Toggle leave (LCA Member)\n`/close` — Ticket schließen / Close ticket (ticket owner or assigned staff)\n`/template` — Servervorlage aktualisieren / Sync server template (CEO, COO)\n\n**Flotten / Fleets:** Truck, Escort, Bus.\nBefehle im jeweiligen passenden Kanal ausführen / Run commands in the appropriate channel."
 
 
 if SKIN_SUBSCRIPTIONS_ENABLED:
@@ -584,7 +595,7 @@ async def publish_panels(g):
         if saved:
             try:
                 existing = await c.fetch_message(saved[0])
-                if key in ('official-links', 'command-reference', 'how-to-apply') and existing.author.id == bot.user.id and existing.content != text:
+                if key in ('welcome', 'official-links', 'command-reference', 'how-to-apply') and existing.author.id == bot.user.id and existing.content != text:
                     await existing.edit(content=text)
                 continue
             except discord.NotFound:
@@ -604,20 +615,6 @@ async def sync_template(g):
     except (discord.HTTPException, discord.Forbidden) as exc:
         LOG.warning('Template not available: %s', exc)
         return None
-
-
-@bot.tree.command(name='verify', description='Regeln akzeptieren / Accept rules', guild=guild_commands)
-async def verify(interaction: discord.Interaction):
-    if DRY_RUN or interaction.user.pending:
-        return await interaction.response.send_message('Regelprüfung abschließen / Complete rule screening first', ephemeral=True)
-    await interaction.response.defer(ephemeral=True)
-    add = role(interaction.guild, 'Community Member')
-    guest = role(interaction.guild, 'Guest')
-    if add:
-        await interaction.user.add_roles(add, reason='LCA verification')
-    if guest and guest in interaction.user.roles:
-        await interaction.user.remove_roles(guest, reason='LCA verification')
-    await interaction.followup.send('✅ Verifiziert / Verified', ephemeral=True)
 
 
 @bot.tree.command(name='trial', description='Sieben Tage Probezeit starten / Start trial', guild=guild_commands)

@@ -86,6 +86,8 @@ def fetch_roles(origin, secret, roles, sync_origin=""):
 
 
 async def apply_member_roles(db, origin, member, desired):
+    if member.pending:
+        return
     key = (origin, member.guild.id, member.id)
     owned = {row[0] for row in db.execute(
         'SELECT role_id FROM portal_managed_roles WHERE origin=? AND guild_id=? AND user_id=?', key)}
@@ -103,4 +105,10 @@ async def apply_member_roles(db, origin, member, desired):
         if not role or not role.is_assignable():
             continue
         await member.add_roles(role, reason='LCA Fahrerportal')
+        present.add(role_id)
         db.execute('INSERT OR IGNORE INTO portal_managed_roles VALUES (?,?,?,?)', (*key, role_id))
+    if any((role := member.guild.get_role(role_id)) and role.name == 'Community Member'
+           for role_id in desired & present):
+        guest = next((role for role in member.roles if role.name == 'Guest'), None)
+        if guest and guest.id not in desired and guest.is_assignable():
+            await member.remove_roles(guest, reason='LCA Fahrerportal: community onboarding')

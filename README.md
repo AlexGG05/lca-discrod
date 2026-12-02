@@ -28,11 +28,18 @@ Der Compose-Stack enthält `nickfedor/watchtower`, den weiterhin gepflegten Fork
 
 **Sicherheit:** Das Mounten von `/var/run/docker.sock` gibt dem Update-Container weitreichenden Zugriff auf den Docker-Host. Wenn du das vermeiden möchtest, entferne den Dienst `lca-updater` aus Compose und aktiviere die Container-Update-Funktion in Arcane.
 
+## Einstieg auf Discord
+
+Im Welcome-Kanal führt die zweisprachige Anleitung zum
+[Fahrerportal](https://lcatransport.com/fahrerportal). Mitglieder bestätigen
+ihre E-Mail-Adresse und verknüpfen dann im Portal ihr Discord-Konto. Beim
+nächsten Abgleich erhält das Discord-Konto die Rolle **Community Member**,
+und der Bot entfernt anschließend die Einstiegsrolle **Guest**.
+
 ## Slash-Befehle
 
 | Kommando | Funktion |
 |---|---|
-| `/verify` | Servermitglied verifizieren |
 | `/trial @user Truck/ Escort/ Bus` | Probezeit starten (HR) |
 | `/promote @user` | Nach mindestens 7 Tagen manuell freigeben (HR/Flottenleitung) |
 | `/fleet @user Truck/ Escort/ Bus` | Hauptflotte wechseln (HR) |
