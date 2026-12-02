@@ -14,7 +14,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 from config import *
-from portal_sync import apply_member_roles, fetch_roles
+from portal_sync import apply_member_roles, fetch_roles, role_catalogue
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
 LOG = logging.getLogger('lca')
@@ -859,7 +859,9 @@ async def sync_portal_roles():
     if not guild or DRY_RUN:
         return
     try:
-        snapshot = await asyncio.to_thread(fetch_roles, FLEET_PORTAL_URL, FLEET_BOT_SYNC_SECRET)
+        snapshot = await asyncio.to_thread(
+            fetch_roles, FLEET_PORTAL_URL, FLEET_BOT_SYNC_SECRET, role_catalogue(guild),
+        )
     except Exception as exc:
         LOG.warning('Portal role snapshot unavailable (%s); keeping Discord roles', type(exc).__name__)
         return

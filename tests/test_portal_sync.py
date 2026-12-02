@@ -1,12 +1,34 @@
+import json
 import sqlite3
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
-from portal_sync import apply_member_roles
+from portal_sync import apply_member_roles, fetch_roles, role_catalogue
 
 
 class PortalSyncTest(unittest.IsolatedAsyncioTestCase):
+    def test_posts_role_catalogue_and_reads_assignments(self):
+        role = SimpleNamespace(id=123456789012345678, name='LCA Member', is_assignable=lambda: True)
+        permissions = SimpleNamespace(manage_roles=True)
+        guild = SimpleNamespace(roles=[role], me=SimpleNamespace(guild_permissions=permissions))
+        roles = role_catalogue(guild)
+        permissions.manage_roles = False
+        self.assertFalse(role_catalogue(guild)[0]['assignable'])
+        opener = MagicMock()
+        opener.open.return_value.__enter__.return_value.read.return_value = json.dumps({
+            'members': {'234567890123456789': [str(role.id)]},
+        }).encode()
+        with patch('portal_sync.build_opener', return_value=opener):
+            self.assertEqual(fetch_roles('https://portal.example', 'test' * 8, roles), {
+                234567890123456789: {role.id},
+            })
+        req = opener.open.call_args.args[0]
+        self.assertEqual(req.get_method(), 'POST')
+        self.assertEqual(json.loads(req.data), {
+            'roles': [{'id': str(role.id), 'name': 'LCA Member', 'assignable': True}],
+        })
+
     async def test_removal_preserves_roles_granted_outside_the_portal(self):
         with sqlite3.connect(':memory:') as db:
             db.execute('CREATE TABLE portal_managed_roles(origin,guild_id,user_id,role_id,PRIMARY KEY(origin,guild_id,user_id,role_id))')

@@ -10,14 +10,29 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def fetch_roles(origin, secret):
+def role_catalogue(guild):
+    can_manage_roles = guild.me is not None and guild.me.guild_permissions.manage_roles
+    return [
+        {'id': str(role.id), 'name': role.name, 'assignable': can_manage_roles and role.is_assignable()}
+        for role in guild.roles
+    ]
+
+
+def fetch_roles(origin, secret, roles):
     url = urlsplit(origin)
     if (url.scheme != 'https' or not url.hostname or url.username or url.password
             or url.path.rstrip('/') or url.query or url.fragment or len(secret) < 32):
         raise ValueError('Portal role sync requires an HTTPS origin and a shared secret')
-    req = Request(origin.rstrip('/') + '/api/fleet?action=discord-roles', headers={
-        'Authorization': f'Bearer {secret}', 'Accept': 'application/json',
-    })
+    req = Request(
+        origin.rstrip('/') + '/api/fleet?action=discord-roles',
+        data=json.dumps({'roles': roles}).encode(),
+        headers={
+            'Authorization': f'Bearer {secret}',
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+        },
+        method='POST',
+    )
     with build_opener(NoRedirect()).open(req, timeout=15) as response:
         payload = response.read(8 * 1024 * 1024 + 1)
     if len(payload) > 8 * 1024 * 1024:
