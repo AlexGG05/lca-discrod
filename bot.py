@@ -30,9 +30,12 @@ DB.executescript("""
 CREATE TABLE IF NOT EXISTS skin_subscriptions(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, username TEXT NOT NULL, skin TEXT NOT NULL, starts TEXT NOT NULL, interval TEXT NOT NULL, due TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS trials(user_id INTEGER PRIMARY KEY, fleet TEXT NOT NULL, started INTEGER NOT NULL, notified INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS tickets(channel_id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, kind TEXT NOT NULL, closed INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS driver_applications(channel_id INTEGER PRIMARY KEY, fleet TEXT NOT NULL, accepted INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS panels(channel_id INTEGER PRIMARY KEY, message_id INTEGER NOT NULL);
 """)
 LOCK = asyncio.Lock()
+TRIAL_LOCK = asyncio.Lock()
+APPLICATION_KIND = 'Driver Application'
 intents = discord.Intents.default()
 intents.members = True
 bot = commands.Bot(command_prefix=commands.when_mentioned, intents=intents,
@@ -151,7 +154,7 @@ MESSAGES = {
     'company-structure': 'CEO → COO → Group Management / Fleet Managers → Dispatchers → Drivers.\nAll divisions belong to LCA Transport Group.',
     'official-links': '**Official Links / Offizielle Links**\n🌐 Website: https://lcatransport.com\n💬 Discord: https://discord.gg/yp2PFABAzh\n🚛 TruckersMP: https://truckersmp.com/vtc/89370\n🚛 HaulMP: https://vtc.haulmp.com/lca',
     'requirements': '🇩🇪 Freundliches Auftreten, Teamfähigkeit, Plattformregeln und sieben Tage Probezeit.\n🇬🇧 Respect, teamwork, platform rules and a seven-day trial.',
-    'how-to-apply': '🇩🇪 Bewerbungsticket öffnen, Profil, Erfahrung und Wunschflotte angeben.\n🇬🇧 Open an application ticket and provide your profile, experience and preferred fleet.',
+    'how-to-apply': '🇩🇪 Bewerbungsticket öffnen und dort das Formular ausfüllen.\n🇬🇧 Open an application ticket and fill in the form there.',
     'select-roles': '🇩🇪 Wähle deine Sprachen, Plattformen und Benachrichtigungen.\n🇬🇧 Choose your languages, platforms and notifications.',
     'apply-now': '🇩🇪 Bewerben / 🇬🇧 Apply using the menu below.',
     'create-ticket': '🇩🇪 Support-Ticket öffnen / 🇬🇧 Open a support ticket.',
@@ -182,6 +185,127 @@ class RolePanel(discord.ui.View):
         await interaction.followup.send('✅ Rollen aktualisiert / Roles updated', ephemeral=True)
 
 
+def open_application_owner(interaction):
+    if DRY_RUN or interaction.guild_id != GUILD_ID:
+        return None
+    row = DB.execute('SELECT owner_id FROM tickets WHERE channel_id=? AND kind=? AND closed=0',
+                     (interaction.channel_id, APPLICATION_KIND)).fetchone()
+    return row[0] if row else None
+
+
+class ApplicationForm(discord.ui.Modal, title='Fahrerbewerbung / Driver application'):
+    fleet = discord.ui.TextInput(label='Wunschflotte / Preferred fleet',
+                                 placeholder='Truck, Escort, Bus', max_length=20)
+    platform = discord.ui.TextInput(label='Plattform / Platform',
+                                    placeholder='HaulMP, TruckersMP, ...', max_length=70)
+    language = discord.ui.TextInput(label='Sprache / Language',
+                                    placeholder='Deutsch, English, ...', max_length=70)
+    availability = discord.ui.TextInput(label='Typische Fahrzeiten / Usual driving times',
+                                        placeholder='Mo–Fr ab 19 Uhr (Berlin) / Weekdays from 7 pm',
+                                        max_length=200)
+    profile = discord.ui.TextInput(label='Spielprofil & Erfahrung / Profile & XP',
+                                   style=discord.TextStyle.paragraph, required=False, max_length=350)
+
+    async def on_submit(self, interaction):
+        if open_application_owner(interaction) != interaction.user.id:
+            return await interaction.response.send_message('Keine Berechtigung / Not permitted', ephemeral=True)
+        fleet = next((name for name in FLEETS if name.casefold() == self.fleet.value.strip().casefold()), None)
+        answers = [(field.label, field.value.strip()) for field in
+                   (self.platform, self.language, self.availability)]
+        if fleet is None or any(not value for _, value in answers):
+            return await interaction.response.send_message(
+                'Bitte Truck, Escort oder Bus wählen und alle Pflichtfelder ausfüllen. / '
+                'Enter Truck, Escort or Bus and fill in all required fields.', ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        async with LOCK:
+            if open_application_owner(interaction) != interaction.user.id:
+                return await interaction.followup.send('Ticket geschlossen / Ticket closed', ephemeral=True)
+            if DB.execute('SELECT 1 FROM driver_applications WHERE channel_id=?',
+                          (interaction.channel_id,)).fetchone():
+                return await interaction.followup.send('Formular bereits gesendet / Form already submitted', ephemeral=True)
+            answers.insert(0, (self.fleet.label, fleet))
+            if self.profile.value.strip():
+                answers.append((self.profile.label, self.profile.value.strip()))
+            # Use plain message content so the existing ticket transcript includes the answers.
+            summary = '\n'.join(f'**{label}**\n{discord.utils.escape_markdown(value)}' for label, value in answers)
+            await interaction.channel.send(f'**Fahrerbewerbung / Driver application**\n\n{summary}',
+                                           view=ApplicationReview(),
+                                           allowed_mentions=discord.AllowedMentions.none(),
+                                           suppress_embeds=True)
+            DB.execute('INSERT INTO driver_applications(channel_id, fleet) VALUES (?,?)',
+                       (interaction.channel_id, fleet))
+        await interaction.followup.send('✅ Bewerbung gesendet / Application submitted', ephemeral=True)
+
+
+class ApplicationPrompt(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label='Formular öffnen / Open form', style=discord.ButtonStyle.primary,
+                       custom_id='lca:application:form:v1')
+    async def open_form(self, interaction, button):
+        if open_application_owner(interaction) != interaction.user.id:
+            return await interaction.response.send_message('Keine Berechtigung / Not permitted', ephemeral=True)
+        if DB.execute('SELECT 1 FROM driver_applications WHERE channel_id=?',
+                      (interaction.channel_id,)).fetchone():
+            return await interaction.response.send_message('Formular bereits gesendet / Form already submitted', ephemeral=True)
+        await interaction.response.send_modal(ApplicationForm())
+
+
+class ApplicationReview(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(label='Probezeit starten / Start trial', style=discord.ButtonStyle.success,
+                       custom_id='lca:application:trial:v1')
+    async def start_application_trial(self, interaction, button):
+        owner_id = open_application_owner(interaction)
+        if owner_id is None or not is_staff(interaction.user, HR):
+            return await interaction.response.send_message('Nur HR / HR only', ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        async with LOCK, TRIAL_LOCK:
+            application = DB.execute('SELECT fleet, accepted FROM driver_applications WHERE channel_id=?',
+                                     (interaction.channel_id,)).fetchone()
+            if open_application_owner(interaction) != owner_id or not application or application[1]:
+                return await interaction.followup.send('Bewerbung nicht offen / Application not open', ephemeral=True)
+            try:
+                member = await interaction.guild.fetch_member(owner_id)
+            except discord.NotFound:
+                return await interaction.followup.send('Mitglied nicht gefunden / Member not found', ephemeral=True)
+            if (DB.execute('SELECT 1 FROM trials WHERE user_id=?', (owner_id,)).fetchone()
+                    or any(r.name in DRIVERS + ['LCA Member'] for r in member.roles)):
+                return await interaction.followup.send('Probezeit läuft bereits oder Fahrer ist aufgenommen / '
+                                                       'Trial is already running or driver is already approved',
+                                                       ephemeral=True)
+            await start_trial(member, application[0])
+            DB.execute('UPDATE driver_applications SET accepted=1 WHERE channel_id=?', (interaction.channel_id,))
+        try:
+            await interaction.message.edit(view=None)
+            await interaction.channel.send('✅ Probezeit gestartet / Trial started')
+        except discord.HTTPException:
+            LOG.exception('Could not update application ticket %s', interaction.channel_id)
+        await interaction.followup.send('✅ Probezeit gestartet / Trial started', ephemeral=True)
+
+
+async def publish_application_prompt(channel):
+    message = await channel.send(
+        '🇩🇪 Fülle das Bewerbungsformular aus.\n🇬🇧 Fill in the driver application form.',
+        view=ApplicationPrompt())
+    DB.execute('INSERT OR REPLACE INTO panels VALUES (?,?)', (channel.id, message.id))
+
+
+async def publish_existing_application_prompts(guild):
+    rows = DB.execute('SELECT channel_id FROM tickets WHERE kind=? AND closed=0 '
+                      'AND channel_id NOT IN (SELECT channel_id FROM panels)', (APPLICATION_KIND,)).fetchall()
+    for (channel_id,) in rows:
+        channel = guild.get_channel(channel_id)
+        if isinstance(channel, discord.TextChannel):
+            try:
+                await publish_application_prompt(channel)
+            except discord.HTTPException:
+                LOG.exception('Could not publish application form in ticket %s', channel_id)
+
+
 class TicketPanel(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
@@ -210,12 +334,13 @@ class TicketPanel(discord.ui.View):
                                             category=category, overwrites=permissions,
                                             reason='LCA private support ticket')
             DB.execute('INSERT INTO tickets VALUES (?,?,?,0)', (c.id, interaction.user.id, kind))
-            if kind == 'Driver Application':
+            if kind == APPLICATION_KIND:
                 applicant = role(g, 'Applicant')
                 if applicant and not is_staff(interaction.user, ACTIVE):
                     await interaction.user.add_roles(applicant, reason='LCA application')
-            await c.send('🇩🇪 Beschreibe dein Anliegen. Bei Bewerbung: Name, Spielprofil, bevorzugte Flotte und Erfahrung.\n'
-                         '🇬🇧 Describe your request. For applications: name, game profile, preferred fleet and experience.')
+                await publish_application_prompt(c)
+            else:
+                await c.send('🇩🇪 Beschreibe dein Anliegen. / 🇬🇧 Describe your request.')
             await audit(g, 'ticket-logs', f'Ticket created: {c.mention}, category: {kind}, member: {interaction.user.mention} ({interaction.user.name}, ID: {interaction.user.id})')
             await interaction.followup.send(f'✅ {c.mention}', ephemeral=True)
 
@@ -383,7 +508,7 @@ async def publish_panels(g):
         if saved:
             try:
                 existing = await c.fetch_message(saved[0])
-                if key in ('official-links', 'command-reference') and existing.author.id == bot.user.id and existing.content != text:
+                if key in ('official-links', 'command-reference', 'how-to-apply') and existing.author.id == bot.user.id and existing.content != text:
                     await existing.edit(content=text)
                 continue
             except discord.NotFound:
@@ -425,16 +550,22 @@ async def trial(interaction: discord.Interaction, member: discord.Member, fleet:
     if DRY_RUN or not is_staff(interaction.user, HR):
         return await interaction.response.send_message('Keine Berechtigung / Not permitted', ephemeral=True)
     await interaction.response.defer(ephemeral=True)
+    async with TRIAL_LOCK:
+        await start_trial(member, fleet.value)
+    await interaction.followup.send('✅ Probezeit gestartet / Trial started', ephemeral=True)
+
+
+async def start_trial(member, fleet_name):
+    guild = member.guild
     for name in ('Trial Driver', 'Community Member'):
-        r = role(interaction.guild, name)
+        r = role(guild, name)
         if r:
             await member.add_roles(r)
     remove = [r for r in member.roles if r.name in ('Applicant', 'Guest')]
     if remove:
         await member.remove_roles(*remove)
-    DB.execute('INSERT OR REPLACE INTO trials VALUES (?,?,?,0)', (member.id, fleet.value, int(time.time())))
-    await audit(interaction.guild, 'trial-drivers', f'{member.mention}: {fleet.value} trial started')
-    await interaction.followup.send('✅ Probezeit gestartet / Trial started', ephemeral=True)
+    DB.execute('INSERT OR REPLACE INTO trials VALUES (?,?,?,0)', (member.id, fleet_name, int(time.time())))
+    await audit(guild, 'trial-drivers', f'{member.mention}: {fleet_name} trial started')
 
 
 @bot.tree.command(name='promote', description='Fahrer nach Probezeit aufnehmen / Approve driver', guild=guild_commands)
@@ -484,24 +615,28 @@ async def close(interaction: discord.Interaction):
     if DRY_RUN or not row or not (row[0] == interaction.user.id or is_staff(interaction.user, TICKETS[row[1]])):
         return await interaction.response.send_message('Kein offenes Ticket / Not permitted', ephemeral=True)
     await interaction.response.defer(ephemeral=True)
-    lines = []
-    async for msg in interaction.channel.history(limit=None, oldest_first=True):
-        lines.append(f'{msg.created_at.isoformat()} {msg.author.id}: {msg.content} ' + ' '.join(a.url for a in msg.attachments))
-    content = '\n'.join(lines)
-    path = DATA / f'ticket-{interaction.channel_id}.txt'
-    path.write_text(content, encoding='utf8')
-    log_channel = chan(interaction.guild, 'ticket-logs')
-    if not log_channel:
-        return await interaction.followup.send('Ticket-Log fehlt; Ticket bleibt offen / Ticket log missing; ticket remains open', ephemeral=True)
-    await log_channel.send(f'Ticket {interaction.channel_id}: {row[1]} closed by {interaction.user.mention} ({interaction.user.name}, ID: {interaction.user.id})',
-                           allowed_mentions=discord.AllowedMentions.none(), silent=True,
-                           file=discord.File(io.BytesIO(content.encode()), filename=f'ticket-{interaction.channel_id}.txt'))
-    try:
-        await interaction.channel.delete(reason=f'LCA ticket closed by {interaction.user.id}')
-    except discord.HTTPException:
-        LOG.exception('Could not delete ticket channel %s', interaction.channel_id)
-        return await interaction.followup.send('Transkript gespeichert, Kanal konnte nicht gelöscht werden / Transcript saved, channel deletion failed', ephemeral=True)
-    DB.execute('UPDATE tickets SET closed=1 WHERE channel_id=?', (interaction.channel_id,))
+    async with LOCK:
+        if not DB.execute('SELECT 1 FROM tickets WHERE channel_id=? AND closed=0',
+                          (interaction.channel_id,)).fetchone():
+            return await interaction.followup.send('Ticket geschlossen / Ticket closed', ephemeral=True)
+        lines = []
+        async for msg in interaction.channel.history(limit=None, oldest_first=True):
+            lines.append(f'{msg.created_at.isoformat()} {msg.author.id}: {msg.content} ' + ' '.join(a.url for a in msg.attachments))
+        content = '\n'.join(lines)
+        path = DATA / f'ticket-{interaction.channel_id}.txt'
+        path.write_text(content, encoding='utf8')
+        log_channel = chan(interaction.guild, 'ticket-logs')
+        if not log_channel:
+            return await interaction.followup.send('Ticket-Log fehlt; Ticket bleibt offen / Ticket log missing; ticket remains open', ephemeral=True)
+        await log_channel.send(f'Ticket {interaction.channel_id}: {row[1]} closed by {interaction.user.mention} ({interaction.user.name}, ID: {interaction.user.id})',
+                               allowed_mentions=discord.AllowedMentions.none(), silent=True,
+                               file=discord.File(io.BytesIO(content.encode()), filename=f'ticket-{interaction.channel_id}.txt'))
+        try:
+            await interaction.channel.delete(reason=f'LCA ticket closed by {interaction.user.id}')
+        except discord.HTTPException:
+            LOG.exception('Could not delete ticket channel %s', interaction.channel_id)
+            return await interaction.followup.send('Transkript gespeichert, Kanal konnte nicht gelöscht werden / Transcript saved, channel deletion failed', ephemeral=True)
+        DB.execute('UPDATE tickets SET closed=1 WHERE channel_id=?', (interaction.channel_id,))
     await interaction.followup.send('✅ Ticket geschlossen und gelöscht / Ticket closed and deleted', ephemeral=True)
 
 
@@ -661,6 +796,10 @@ async def on_ready():
             return
         bot.add_view(RolePanel())
         bot.add_view(TicketPanel())
+        bot.add_view(ApplicationPrompt())
+        bot.add_view(ApplicationReview())
+        async with LOCK:
+            await publish_existing_application_prompts(g)
         await bot.tree.sync(guild=guild_commands)
         await publish_panels(g)
         await publish_company_structure(g)
