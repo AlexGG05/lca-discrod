@@ -6,7 +6,7 @@ class TestLcaConfig(unittest.TestCase):
         self.assertEqual(len(ROLES), 32)
         self.assertEqual(len(set(ROLES)), 32)
         self.assertEqual(len(CATS), 14)
-        self.assertEqual(sum(map(len, CATS.values())), 95)
+        self.assertEqual(sum(map(len, CATS.values())), 96)
         self.assertEqual(sum(n.startswith('v:') for group in CATS.values() for n in group), 22)
     def test_three_active_fleets(self):
         self.assertEqual(FLEETS, ['Truck', 'Escort', 'Bus'])
@@ -14,6 +14,9 @@ class TestLcaConfig(unittest.TestCase):
             self.assertIn(fleet + ' Driver', ROLES)
             self.assertIn(fleet.upper() + ' DIVISION', CATS)
             self.assertIn(fleet + ' Fleet Manager', ROLES)
+    def test_fleet_galleries(self):
+        for fleet in FLEETS:
+            self.assertIn('📸・' + fleet.lower() + '-gallery', CATS[fleet.upper() + ' DIVISION'])
     def test_only_selected_roles(self):
         for name in ['Founder','Technical Administrator','Primary Truck','Primary Escort','Primary Bus']:
             self.assertNotIn(name, ROLES)
