@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS panels(channel_id INTEGER PRIMARY KEY, message_id INT
 LOCK = asyncio.Lock()
 TRIAL_LOCK = asyncio.Lock()
 APPLICATION_KIND = 'Driver Application'
+PARTNERSHIP_KIND = 'Partnership Request'
+MEMBER_REPORT_KIND = 'Report a Member'
 intents = discord.Intents.default()
 intents.members = True
 bot = commands.Bot(command_prefix=commands.when_mentioned, intents=intents,
@@ -185,12 +187,16 @@ class RolePanel(discord.ui.View):
         await interaction.followup.send('✅ Rollen aktualisiert / Roles updated', ephemeral=True)
 
 
-def open_application_owner(interaction):
+def open_ticket_details(interaction):
     if DRY_RUN or interaction.guild_id != GUILD_ID:
         return None
-    row = DB.execute('SELECT owner_id FROM tickets WHERE channel_id=? AND kind=? AND closed=0',
-                     (interaction.channel_id, APPLICATION_KIND)).fetchone()
-    return row[0] if row else None
+    return DB.execute('SELECT owner_id, kind FROM tickets WHERE channel_id=? AND closed=0',
+                      (interaction.channel_id,)).fetchone()
+
+
+def open_application_owner(interaction):
+    ticket = open_ticket_details(interaction)
+    return ticket[0] if ticket and ticket[1] == APPLICATION_KIND else None
 
 
 class ApplicationForm(discord.ui.Modal, title='Fahrerbewerbung / Driver application'):
@@ -243,19 +249,75 @@ class ApplicationForm(discord.ui.Modal, title='Fahrerbewerbung / Driver applicat
         await interaction.followup.send('✅ Bewerbung gesendet / Application submitted', ephemeral=True)
 
 
-class ApplicationPrompt(discord.ui.View):
+class TicketForm(discord.ui.Modal):
+    async def on_submit(self, interaction):
+        expected_ticket = (interaction.user.id, self.ticket_kind)
+        if open_ticket_details(interaction) != expected_ticket:
+            return await interaction.response.send_message('Keine Berechtigung / Not permitted', ephemeral=True)
+        answers = [(field, field.value.strip()) for field in self.children]
+        if any(field.required and not value for field, value in answers):
+            return await interaction.response.send_message(
+                'Bitte alle Pflichtfelder ausfüllen. / Fill in all required fields.', ephemeral=True)
+        summary = '\n\n'.join(f'**{field.label}**\n{discord.utils.escape_markdown(value)}'
+                              for field, value in answers if value)
+        await interaction.response.defer(ephemeral=True)
+        async with LOCK:
+            if open_ticket_details(interaction) != expected_ticket:
+                return await interaction.followup.send('Ticket geschlossen / Ticket closed', ephemeral=True)
+            await interaction.channel.send(f'**{self.title}**\n\n{summary}',
+                                           allowed_mentions=discord.AllowedMentions.none(),
+                                           suppress_embeds=True)
+        await interaction.followup.send('✅ Formular gesendet / Form submitted', ephemeral=True)
+
+
+class PartnershipForm(TicketForm, title='Partnerschaftsanfrage / Partnership request'):
+    ticket_kind = PARTNERSHIP_KIND
+    organization = discord.ui.TextInput(label='Name der VTC oder Community / Group name', max_length=80)
+    partnership = discord.ui.TextInput(label='Art der Zusammenarbeit / Partnership type',
+                                       placeholder='Konvois, gegenseitige Werbung, Fusion / Convoys, promotion, merger',
+                                       max_length=80)
+    proposal = discord.ui.TextInput(label='Vorschlag für LCA / Proposal for LCA',
+                                    placeholder='Was möchtet ihr gemeinsam machen? / What would you like to do together?',
+                                    style=discord.TextStyle.paragraph, max_length=400)
+    links = discord.ui.TextInput(label='Discord, Website oder VTC-Link / Links',
+                                 style=discord.TextStyle.paragraph, required=False, max_length=170)
+    contact = discord.ui.TextInput(label='Ansprechperson / Contact person', required=False, max_length=70)
+
+
+class MemberReportForm(TicketForm, title='Mitglied melden / Report a member'):
+    ticket_kind = MEMBER_REPORT_KIND
+    platform = discord.ui.TextInput(label='TruckersMP / HaulMP',
+                                    placeholder='Plattform, Profilname oder Profil-Link / Platform, profile name or link',
+                                    required=False, max_length=160)
+    discord_name = discord.ui.TextInput(label='Discord-Name / Discord username', required=False, max_length=80)
+    reason = discord.ui.TextInput(label='Kurzer Grund / Short reason', max_length=100)
+    description = discord.ui.TextInput(label='Beschreibung / Description',
+                                        placeholder='Was ist wann und wo passiert? / What happened, when and where?',
+                                        style=discord.TextStyle.paragraph, max_length=450)
+
+
+TICKET_FORMS = {
+    APPLICATION_KIND: ApplicationForm,
+    PARTNERSHIP_KIND: PartnershipForm,
+    MEMBER_REPORT_KIND: MemberReportForm,
+}
+
+
+class TicketFormPrompt(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
     @discord.ui.button(label='Formular öffnen / Open form', style=discord.ButtonStyle.primary,
                        custom_id='lca:application:form:v1')
     async def open_form(self, interaction, button):
-        if open_application_owner(interaction) != interaction.user.id:
+        ticket = open_ticket_details(interaction)
+        if not ticket or ticket[0] != interaction.user.id or ticket[1] not in TICKET_FORMS:
             return await interaction.response.send_message('Keine Berechtigung / Not permitted', ephemeral=True)
-        if DB.execute('SELECT 1 FROM driver_applications WHERE channel_id=?',
-                      (interaction.channel_id,)).fetchone():
+        kind = ticket[1]
+        if kind == APPLICATION_KIND and DB.execute(
+                'SELECT 1 FROM driver_applications WHERE channel_id=?', (interaction.channel_id,)).fetchone():
             return await interaction.response.send_message('Formular bereits gesendet / Form already submitted', ephemeral=True)
-        await interaction.response.send_modal(ApplicationForm())
+        await interaction.response.send_modal(TICKET_FORMS[kind]())
 
 
 class ApplicationReview(discord.ui.View):
@@ -293,23 +355,25 @@ class ApplicationReview(discord.ui.View):
         await interaction.followup.send('✅ Probezeit gestartet / Trial started', ephemeral=True)
 
 
-async def publish_application_prompt(channel):
-    message = await channel.send(
-        '🇩🇪 Fülle das Bewerbungsformular aus.\n🇬🇧 Fill in the driver application form.',
-        view=ApplicationPrompt())
+async def publish_ticket_form_prompt(channel, kind):
+    body = '🇩🇪 Öffne das Formular für dein Ticket.\n🇬🇧 Open the form for your ticket.'
+    if kind == MEMBER_REPORT_KIND:
+        body += '\n🇩🇪 Screenshots oder Clips kannst du hier anhängen.\n🇬🇧 You can attach screenshots or clips here.'
+    message = await channel.send(body, view=TicketFormPrompt())
     DB.execute('INSERT OR REPLACE INTO panels VALUES (?,?)', (channel.id, message.id))
 
 
-async def publish_existing_application_prompts(guild):
-    rows = DB.execute('SELECT channel_id FROM tickets WHERE kind=? AND closed=0 '
-                      'AND channel_id NOT IN (SELECT channel_id FROM panels)', (APPLICATION_KIND,)).fetchall()
-    for (channel_id,) in rows:
+async def publish_existing_ticket_form_prompts(guild):
+    rows = DB.execute('SELECT channel_id, kind FROM tickets WHERE closed=0 '
+                      'AND kind IN (?, ?, ?) AND channel_id NOT IN (SELECT channel_id FROM panels)',
+                      tuple(TICKET_FORMS)).fetchall()
+    for channel_id, kind in rows:
         channel = guild.get_channel(channel_id)
         if isinstance(channel, discord.TextChannel):
             try:
-                await publish_application_prompt(channel)
+                await publish_ticket_form_prompt(channel, kind)
             except discord.HTTPException:
-                LOG.exception('Could not publish application form in ticket %s', channel_id)
+                LOG.exception('Could not publish form in ticket %s', channel_id)
 
 
 class TicketPanel(discord.ui.View):
@@ -344,7 +408,8 @@ class TicketPanel(discord.ui.View):
                 applicant = role(g, 'Applicant')
                 if applicant and not is_staff(interaction.user, ACTIVE):
                     await interaction.user.add_roles(applicant, reason='LCA application')
-                await publish_application_prompt(c)
+            if kind in TICKET_FORMS:
+                await publish_ticket_form_prompt(c, kind)
             else:
                 await c.send('🇩🇪 Beschreibe dein Anliegen. / 🇬🇧 Describe your request.')
             await audit(g, 'ticket-logs', f'Ticket created: {c.mention}, category: {kind}, member: {interaction.user.mention} ({interaction.user.name}, ID: {interaction.user.id})')
@@ -802,10 +867,10 @@ async def on_ready():
             return
         bot.add_view(RolePanel())
         bot.add_view(TicketPanel())
-        bot.add_view(ApplicationPrompt())
+        bot.add_view(TicketFormPrompt())
         bot.add_view(ApplicationReview())
         async with LOCK:
-            await publish_existing_application_prompts(g)
+            await publish_existing_ticket_form_prompts(g)
         await bot.tree.sync(guild=guild_commands)
         await publish_panels(g)
         await publish_company_structure(g)
