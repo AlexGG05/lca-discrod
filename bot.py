@@ -196,22 +196,28 @@ def open_application_owner(interaction):
 class ApplicationForm(discord.ui.Modal, title='Fahrerbewerbung / Driver application'):
     fleet = discord.ui.TextInput(label='Wunschflotte / Preferred fleet',
                                  placeholder='Truck, Escort, Bus', max_length=20)
-    platform = discord.ui.TextInput(label='Plattform / Platform',
-                                    placeholder='HaulMP, TruckersMP, ...', max_length=70)
-    language = discord.ui.TextInput(label='Sprache / Language',
-                                    placeholder='Deutsch, English, ...', max_length=70)
+    age = discord.ui.TextInput(label='Alter in Jahren / Age in years',
+                               placeholder='18', max_length=3)
+    platform_language = discord.ui.TextInput(label='Plattform & Sprache / Platform & language',
+                                             placeholder='HaulMP, Deutsch / TruckersMP, English',
+                                             max_length=140)
     availability = discord.ui.TextInput(label='Typische Fahrzeiten / Usual driving times',
                                         placeholder='Mo–Fr ab 19 Uhr (Berlin) / Weekdays from 7 pm',
                                         max_length=200)
-    profile = discord.ui.TextInput(label='Spielprofil & Erfahrung / Profile & XP',
-                                   style=discord.TextStyle.paragraph, required=False, max_length=350)
+    about = discord.ui.TextInput(label='Über dich / About you',
+                                 placeholder='Kurzvorstellung, Spielprofil, Erfahrung / Intro, profile, experience',
+                                 style=discord.TextStyle.paragraph, required=False, max_length=350)
 
     async def on_submit(self, interaction):
         if open_application_owner(interaction) != interaction.user.id:
             return await interaction.response.send_message('Keine Berechtigung / Not permitted', ephemeral=True)
         fleet = next((name for name in FLEETS if name.casefold() == self.fleet.value.strip().casefold()), None)
+        age = self.age.value.strip()
+        if not re.fullmatch(r'[1-9][0-9]{0,2}', age):
+            return await interaction.response.send_message(
+                'Bitte gib dein Alter in ganzen Jahren ein. / Enter your age in whole years.', ephemeral=True)
         answers = [(field.label, field.value.strip()) for field in
-                   (self.platform, self.language, self.availability)]
+                   (self.platform_language, self.availability)]
         if fleet is None or any(not value for _, value in answers):
             return await interaction.response.send_message(
                 'Bitte Truck, Escort oder Bus wählen und alle Pflichtfelder ausfüllen. / '
@@ -223,9 +229,9 @@ class ApplicationForm(discord.ui.Modal, title='Fahrerbewerbung / Driver applicat
             if DB.execute('SELECT 1 FROM driver_applications WHERE channel_id=?',
                           (interaction.channel_id,)).fetchone():
                 return await interaction.followup.send('Formular bereits gesendet / Form already submitted', ephemeral=True)
-            answers.insert(0, (self.fleet.label, fleet))
-            if self.profile.value.strip():
-                answers.append((self.profile.label, self.profile.value.strip()))
+            answers[:0] = [(self.fleet.label, fleet), (self.age.label, age)]
+            if self.about.value.strip():
+                answers.append((self.about.label, self.about.value.strip()))
             # Use plain message content so the existing ticket transcript includes the answers.
             summary = '\n'.join(f'**{label}**\n{discord.utils.escape_markdown(value)}' for label, value in answers)
             await interaction.channel.send(f'**Fahrerbewerbung / Driver application**\n\n{summary}',
