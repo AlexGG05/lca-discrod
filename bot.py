@@ -309,7 +309,9 @@ async def publish_company_structure(g):
 
 async def publish_official_skins(g):
     c = chan(g, 'official-skins')
-    path = DATA / 'official-skins.webp'
+    path = Path(__file__).resolve().parent / 'official-skins.webp'
+    if not path.is_file():
+        path = DATA / 'official-skins.webp'
     if not c or not path.is_file():
         LOG.warning('Official skins image missing: %s', path)
         return
