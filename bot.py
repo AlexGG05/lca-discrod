@@ -307,6 +307,24 @@ async def publish_company_structure(g):
     DB.execute('INSERT OR REPLACE INTO official_panels VALUES (?,?,?)', (c.id, 99, m.id))
 
 
+async def publish_official_skins(g):
+    c = chan(g, 'official-skins')
+    path = DATA / 'official-skins.webp'
+    if not c or not path.is_file():
+        LOG.warning('Official skins image missing: %s', path)
+        return
+    saved = DB.execute('SELECT message_id FROM official_panels WHERE channel_id=? AND part=?', (c.id, 99)).fetchone()
+    if saved:
+        try:
+            m = await c.fetch_message(saved[0])
+            if m.author.id == bot.user.id and m.attachments:
+                return
+        except discord.NotFound:
+            pass
+    m = await c.send(file=discord.File(path, filename='official-skins.webp'), allowed_mentions=discord.AllowedMentions.none(), silent=True)
+    DB.execute('INSERT OR REPLACE INTO official_panels VALUES (?,?,?)', (c.id, 99, m.id))
+
+
 async def publish_panels(g):
     for key, text in MESSAGES.items():
         c = chan(g, key)
@@ -524,6 +542,7 @@ async def on_ready():
         await bot.tree.sync(guild=guild_commands)
         await publish_panels(g)
         await publish_company_structure(g)
+        await publish_official_skins(g)
         await sync_template(g)
         reminders.start()
         await audit(g, 'system-status', '✅ LCA Discord Bot online')
