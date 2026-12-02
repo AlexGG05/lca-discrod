@@ -50,4 +50,4 @@ TICKETS = {
 }
 assert len(ROLES) == len(set(ROLES)) == 32
 assert len(CATS) == 14
-assert sum(len(c) for c in CATS.values()) == 95
+assert sum(len(c) for c in CATS.values()) == 96
