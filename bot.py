@@ -211,7 +211,7 @@ class TicketPanel(discord.ui.View):
                     await interaction.user.add_roles(applicant, reason='LCA application')
             await c.send('🇩🇪 Beschreibe dein Anliegen. Bei Bewerbung: Name, Spielprofil, bevorzugte Flotte und Erfahrung.\n'
                          '🇬🇧 Describe your request. For applications: name, game profile, preferred fleet and experience.')
-            await audit(g, 'ticket-logs', f'Ticket created: {c.mention}, category: {kind}, member: {interaction.user.id}')
+            await audit(g, 'ticket-logs', f'Ticket created: {c.mention}, category: {kind}, member: {interaction.user.mention} ({interaction.user.name}, ID: {interaction.user.id})')
             await interaction.followup.send(f'✅ {c.mention}', ephemeral=True)
 
 
@@ -468,7 +468,8 @@ async def close(interaction: discord.Interaction):
     log_channel = chan(interaction.guild, 'ticket-logs')
     if not log_channel:
         return await interaction.followup.send('Ticket-Log fehlt; Ticket bleibt offen / Ticket log missing; ticket remains open', ephemeral=True)
-    await log_channel.send(f'Ticket {interaction.channel_id}: {row[1]} closed by {interaction.user.id}',
+    await log_channel.send(f'Ticket {interaction.channel_id}: {row[1]} closed by {interaction.user.mention} ({interaction.user.name}, ID: {interaction.user.id})',
+                           allowed_mentions=discord.AllowedMentions.none(), silent=True,
                            file=discord.File(io.BytesIO(content.encode()), filename=f'ticket-{interaction.channel_id}.txt'))
     try:
         await interaction.channel.delete(reason=f'LCA ticket closed by {interaction.user.id}')
@@ -507,25 +508,25 @@ async def on_member_join(member):
         guest = role(member.guild, 'Guest')
         if guest:
             await member.add_roles(guest, reason='LCA onboarding')
-        await audit(member.guild, 'member-logs', f'Joined / Beigetreten: {member.id}')
+        await audit(member.guild, 'member-logs', f'Joined / Beigetreten: {member.mention} ({member.name}, ID: {member.id})')
 
 
 @bot.event
 async def on_member_remove(member):
     if not DRY_RUN and member.guild.id == GUILD_ID:
-        await audit(member.guild, 'member-logs', f'Left / Verlassen: {member.id}')
+        await audit(member.guild, 'member-logs', f'Left / Verlassen: {member.name} (ID: {member.id})')
 
 
 @bot.event
 async def on_member_update(before, after):
     if not DRY_RUN and after.guild.id == GUILD_ID and before.roles != after.roles:
-        await audit(after.guild, 'member-logs', f'Role update / Rollenänderung {after.id}: ' + ', '.join(r.name for r in after.roles if not r.is_default()))
+        await audit(after.guild, 'member-logs', f'Role update / Rollenänderung {after.mention} ({after.name}, ID: {after.id}): ' + ', '.join(r.name for r in after.roles if not r.is_default()))
 
 
 @bot.event
 async def on_member_ban(guild, user):
     if not DRY_RUN and guild.id == GUILD_ID:
-        await audit(guild, 'moderation-logs', f'Ban: {user.id}')
+        await audit(guild, 'moderation-logs', f'Ban: {user.name} (ID: {user.id})')
 
 
 @bot.event
