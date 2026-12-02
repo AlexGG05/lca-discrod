@@ -20,6 +20,8 @@ LOG = logging.getLogger('lca')
 GUILD_ID = int(os.environ['GUILD_ID'])
 DRY_RUN = os.getenv('DRY_RUN', 'true').lower() in ('true', '1', 'yes')
 APPLY_EXISTING = os.getenv('APPLY_EXISTING', 'false').lower() in ('true', '1', 'yes')
+SKIN_SUBSCRIPTIONS_ENABLED = False
+SKIN_CHANNEL = '📋・skin-subscriptions'
 DATA = Path(os.getenv('DATA_DIR', '/data'))
 DATA.mkdir(parents=True, exist_ok=True)
 DB = sqlite3.connect(DATA / 'lca.sqlite', isolation_level=None)
@@ -270,14 +272,21 @@ async def ensure_channels(g):
                 await c.edit(overwrites=permissions)
 
     cat = discord.utils.get(g.categories, name='EXECUTIVE OFFICE')
-    name = '📋・skin-subscriptions'
     if not DRY_RUN and cat:
-        existing = discord.utils.get(cat.text_channels, name=name)
+        existing = discord.utils.get(cat.text_channels, name=SKIN_CHANNEL)
         permissions = overwrites(g, EXEC)
-        if not existing:
-            await g.create_text_channel(name, category=cat, overwrites=permissions)
-        else:
-            await existing.edit(overwrites=permissions)
+        if SKIN_SUBSCRIPTIONS_ENABLED:
+            if not existing:
+                await g.create_text_channel(SKIN_CHANNEL, category=cat, overwrites=permissions)
+            elif existing.overwrites != permissions:
+                await existing.edit(overwrites=permissions)
+        elif existing:
+            # Keep channel history while denying access to non-administrators.
+            archived = {g.default_role: discord.PermissionOverwrite(view_channel=False, send_messages=False)}
+            if g.me:
+                archived[g.me] = permissions[g.me]
+            if existing.overwrites != archived:
+                await existing.edit(overwrites=archived, reason='Skin subscriptions disabled')
 
     # Additional read-only staff reference, separate from the original 95-channel baseline.
     cat = discord.utils.get(g.categories, name='STAFF AREA')
@@ -294,7 +303,8 @@ async def ensure_channels(g):
 MESSAGES['command-reference'] = "**🛠️ LCA Bot – Command Reference / Befehlsübersicht**\n\n`/verify` — Regeln akzeptieren / Accept rules (everyone)\n`/trial member fleet` — 7 Tage Probezeit starten / Start 7-day trial (CEO, COO, HR)\n`/promote member` — Nach 7 Tagen aufnehmen / Approve after 7 days (CEO, COO, HR, responsible Fleet Manager)\n`/fleet member fleet` — Hauptflotte wechseln / Change primary fleet (CEO, COO, HR)\n`/absence on_leave` — Abwesenheit setzen / Toggle leave (LCA Member)\n`/close` — Ticket schließen / Close ticket (ticket owner or assigned staff)\n`/template` — Servervorlage aktualisieren / Sync server template (CEO, COO)\n\n**Flotten / Fleets:** Truck, Escort, Bus.\nBefehle im jeweiligen passenden Kanal ausführen / Run commands in the appropriate channel."
 
 
-MESSAGES['skin-subscriptions'] = '**HaulMP Skin-Slots**\n`/skin add` – Slot erfassen / Record slot\n`/skin list` – Übersicht / Overview\n`/skin renew` – Verlängerung / Renewal\n`/skin cancel` – Beenden / End slot'
+if SKIN_SUBSCRIPTIONS_ENABLED:
+    MESSAGES['skin-subscriptions'] = '**HaulMP Skin-Slots**\n`/skin add` – Slot erfassen / Record slot\n`/skin list` – Übersicht / Overview\n`/skin renew` – Verlängerung / Renewal\n`/skin cancel` – Beenden / End slot'
 
 MESSAGES['lca-convoy-server'] = 'LCA Convoy Server'
 
@@ -530,7 +540,7 @@ def skin_embed(sid, uid, name, skin, starts, interval, due, title=None):
 class SkinGroup(app_commands.Group):
     async def interaction_check(self, interaction: discord.Interaction):
         if (DRY_RUN or not interaction.guild or not is_staff(interaction.user, EXEC)
-                or not interaction.channel or interaction.channel.name != '📋・skin-subscriptions'
+                or not interaction.channel or interaction.channel.name != SKIN_CHANNEL
                 or not interaction.channel.category or interaction.channel.category.name != 'EXECUTIVE OFFICE'):
             await interaction.response.send_message('Nur CEO/COO im Skin-Verwaltungskanal / Executive channel only', ephemeral=True)
             return False
@@ -589,7 +599,8 @@ async def skin_cancel(interaction: discord.Interaction, slot_id: int):
     else:
         await interaction.response.send_message('Slot nicht gefunden / Slot not found', ephemeral=True)
 
-bot.tree.add_command(skin_group, guild=guild_commands)
+if SKIN_SUBSCRIPTIONS_ENABLED:
+    bot.tree.add_command(skin_group, guild=guild_commands)
 
 
 @tasks.loop(minutes=15)
