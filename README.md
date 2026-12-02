@@ -65,3 +65,15 @@ python -m unittest discover -s tests -v
 ```
 
 Der Docker-Build wird über GitHub Actions automatisch ausgeführt. Vor dem produktiven Einsatz empfiehlt sich ein Test auf einem separaten Discord-Server.
+
+## Fahrerportal-Rangabgleich
+
+Nutze für diesen Stand das Image-Tag `portal-sync` aus der Compose.
+Hinterlege `FLEET_PORTAL_URL` (HTTPS-Adresse ohne weiteren Pfad) und denselben
+zufälligen `FLEET_BOT_SYNC_SECRET` mit mindestens 32 Zeichen wie im Website-Projekt.
+Im Portal trägt ein Admin die Discord-Rollen-IDs je Portalrang ein. Sobald ein
+Fahrer Discord verknüpft hat, gleicht der Bot seine Rollen etwa einmal pro Minute ab.
+Die Rolle des Bots muss über den Zielrollen liegen und Rollen verwalten dürfen.
+Bei einer Entfernung im Portal entfernt der Bot nur Rollen, die er für diese
+Verknüpfung selbst vergeben hat. Bereits separat erteilte Discord-Rollen bleiben
+bestehen. Bei einem Fehler beim Portalabruf führt der Bot keine Änderungen aus.
