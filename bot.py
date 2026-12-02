@@ -466,14 +466,17 @@ async def close(interaction: discord.Interaction):
     path = DATA / f'ticket-{interaction.channel_id}.txt'
     path.write_text(content, encoding='utf8')
     log_channel = chan(interaction.guild, 'ticket-logs')
-    if log_channel:
-        await log_channel.send(f'Ticket {interaction.channel_id}: {row[1]} closed by {interaction.user.id}',
-                               file=discord.File(io.BytesIO(content.encode()), filename=f'ticket-{interaction.channel_id}.txt'))
-    owner = interaction.guild.get_member(row[0])
-    if owner:
-        await interaction.channel.set_permissions(owner, view_channel=False, send_messages=False)
+    if not log_channel:
+        return await interaction.followup.send('Ticket-Log fehlt; Ticket bleibt offen / Ticket log missing; ticket remains open', ephemeral=True)
+    await log_channel.send(f'Ticket {interaction.channel_id}: {row[1]} closed by {interaction.user.id}',
+                           file=discord.File(io.BytesIO(content.encode()), filename=f'ticket-{interaction.channel_id}.txt'))
+    try:
+        await interaction.channel.delete(reason=f'LCA ticket closed by {interaction.user.id}')
+    except discord.HTTPException:
+        LOG.exception('Could not delete ticket channel %s', interaction.channel_id)
+        return await interaction.followup.send('Transkript gespeichert, Kanal konnte nicht gelöscht werden / Transcript saved, channel deletion failed', ephemeral=True)
     DB.execute('UPDATE tickets SET closed=1 WHERE channel_id=?', (interaction.channel_id,))
-    await interaction.followup.send('✅ Ticket archiviert / Ticket archived', ephemeral=True)
+    await interaction.followup.send('✅ Ticket geschlossen und gelöscht / Ticket closed and deleted', ephemeral=True)
 
 
 @bot.tree.command(name='template', description='Discord-Servervorlage aktualisieren / Sync template', guild=guild_commands)
