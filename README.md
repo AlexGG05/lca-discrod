@@ -77,3 +77,9 @@ Die Rolle des Bots muss über den Zielrollen liegen und Rollen verwalten dürfen
 Bei einer Entfernung im Portal entfernt der Bot nur Rollen, die er für diese
 Verknüpfung selbst vergeben hat. Bereits separat erteilte Discord-Rollen bleiben
 bestehen. Bei einem Fehler beim Portalabruf führt der Bot keine Änderungen aus.
+
+For Arcane projects on the same Docker host, create the private bridge once with
+`docker network create --internal lca-fleet-sync`. The website Compose must join
+the network with the alias `lca-portal`. The bot Compose sets
+`FLEET_PORTAL_SYNC_URL=http://lca-portal:3000` for direct sync. Keep the public
+HTTPS URL in `FLEET_PORTAL_URL` and the same `FLEET_BOT_SYNC_SECRET` in both projects.

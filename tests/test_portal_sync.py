@@ -32,6 +32,17 @@ class PortalSyncTest(unittest.IsolatedAsyncioTestCase):
             'roles': [{'id': str(role.id), 'name': 'LCA Member', 'assignable': True}],
         })
 
+    def test_docker_sync_uses_only_the_private_service_alias_without_proxy(self):
+        opener = MagicMock()
+        opener.open.return_value.__enter__.return_value.read.return_value = b'{"members":{}}'
+        with patch('portal_sync.build_opener', return_value=opener) as build:
+            self.assertEqual(fetch_roles('https://portal.example', 'test' * 8, [], 'http://lca-portal:3000'), {})
+            self.assertEqual(opener.open.call_args.args[0].full_url,
+                             'http://lca-portal:3000/api/fleet?action=discord-roles')
+            self.assertEqual(build.call_args.args[1].proxies, {})
+            with self.assertRaises(ValueError):
+                fetch_roles('https://portal.example', 'test' * 8, [], 'http://another-host:3000')
+
     def test_portal_rejection_reports_status_without_echoing_body(self):
         opener = MagicMock()
         opener.open.side_effect = HTTPError(

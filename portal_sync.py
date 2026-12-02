@@ -3,7 +3,7 @@ import json
 import re
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 
 class PortalHTTPError(Exception):
@@ -44,13 +44,19 @@ def role_catalogue(guild):
     ]
 
 
-def fetch_roles(origin, secret, roles):
+def fetch_roles(origin, secret, roles, sync_origin=""):
     url = urlsplit(origin)
     if (url.scheme != 'https' or not url.hostname or url.username or url.password
             or url.path.rstrip('/') or url.query or url.fragment or len(secret) < 32):
         raise ValueError('Portal role sync requires an HTTPS origin and a shared secret')
+    if sync_origin and sync_origin != 'http://lca-portal:3000':
+        raise ValueError('The Docker role sync URL must be http://lca-portal:3000')
+    endpoint = sync_origin or origin.rstrip('/')
+    handlers = [NoRedirect()]
+    if sync_origin:
+        handlers.append(ProxyHandler({}))
     req = Request(
-        origin.rstrip('/') + '/api/fleet?action=discord-roles',
+        endpoint + '/api/fleet?action=discord-roles',
         data=json.dumps({'roles': roles}).encode(),
         headers={
             'Authorization': f'Bearer {secret}',
@@ -61,7 +67,7 @@ def fetch_roles(origin, secret, roles):
         method='POST',
     )
     try:
-        with build_opener(NoRedirect()).open(req, timeout=15) as response:
+        with build_opener(*handlers).open(req, timeout=15) as response:
             payload = response.read(8 * 1024 * 1024 + 1)
     except HTTPError as exc:
         with exc:

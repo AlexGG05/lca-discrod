@@ -22,6 +22,7 @@ GUILD_ID = int(os.environ['GUILD_ID'])
 DRY_RUN = os.getenv('DRY_RUN', 'true').lower() in ('true', '1', 'yes')
 FLEET_PORTAL_URL = os.getenv('FLEET_PORTAL_URL', '').rstrip('/')
 FLEET_BOT_SYNC_SECRET = os.getenv('FLEET_BOT_SYNC_SECRET', '')
+FLEET_PORTAL_SYNC_URL = os.getenv('FLEET_PORTAL_SYNC_URL', '').rstrip('/')
 APPLY_EXISTING = os.getenv('APPLY_EXISTING', 'false').lower() in ('true', '1', 'yes')
 SKIN_SUBSCRIPTIONS_ENABLED = False
 SKIN_CHANNEL = '📋・skin-subscriptions'
@@ -860,13 +861,14 @@ async def sync_portal_roles():
         return
     try:
         snapshot = await asyncio.to_thread(
-            fetch_roles, FLEET_PORTAL_URL, FLEET_BOT_SYNC_SECRET, role_catalogue(guild),
+            fetch_roles, FLEET_PORTAL_URL, FLEET_BOT_SYNC_SECRET, role_catalogue(guild), FLEET_PORTAL_SYNC_URL,
         )
     except PortalHTTPError as exc:
         LOG.warning('Portal role sync failed: %s', exc)
         return
     except Exception as exc:
-        LOG.warning('Portal role snapshot unavailable (%s); keeping Discord roles', type(exc).__name__)
+        LOG.warning('Portal role snapshot unavailable (%s via %s); keeping Discord roles',
+                    type(exc).__name__, 'Docker network' if FLEET_PORTAL_SYNC_URL else 'public URL')
         return
     for user_id, desired in snapshot.items():
         try:

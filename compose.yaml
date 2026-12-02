@@ -7,9 +7,13 @@ services:
       GUILD_ID: ${GUILD_ID:?Set GUILD_ID in Arcane stack variables}
       DRY_RUN: ${DRY_RUN:-false}
       APPLY_EXISTING: ${APPLY_EXISTING:-false}
-      FLEET_PORTAL_URL: ${FLEET_PORTAL_URL:-}
+      FLEET_PORTAL_URL: ${FLEET_PORTAL_URL:-https://lcatransport.com}
+      FLEET_PORTAL_SYNC_URL: http://lca-portal:3000
       FLEET_BOT_SYNC_SECRET: ${FLEET_BOT_SYNC_SECRET:-}
       DATA_DIR: /data
+    networks:
+      - default
+      - fleet-sync
     volumes:
       - lca_discord_data:/data
     labels:
@@ -27,3 +31,8 @@ services:
 
 volumes:
   lca_discord_data:
+
+networks:
+  fleet-sync:
+    name: lca-fleet-sync
+    external: true
