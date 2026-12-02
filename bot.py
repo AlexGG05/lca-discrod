@@ -568,16 +568,18 @@ async def skin_list(interaction: discord.Interaction):
 
 
 @skin_group.command(name='renew', description='Verlängerung erfassen / Record renewal')
-async def skin_renew(interaction: discord.Interaction, slot_id: int):
+@app_commands.choices(interval=[app_commands.Choice(name='Monatlich / Monthly', value='monthly'), app_commands.Choice(name='Jährlich / Yearly', value='yearly')])
+@app_commands.describe(interval='Neues Zahlungsintervall / New billing interval')
+async def skin_renew(interaction: discord.Interaction, slot_id: int, interval: app_commands.Choice[str]):
     row = DB.execute('SELECT starts,interval,due,user_id,username,skin FROM skin_subscriptions WHERE id=? AND active=1',(slot_id,)).fetchone()
     if not row:
         return await interaction.response.send_message('Slot nicht gefunden / Slot not found', ephemeral=True)
     try:
-        due = skin_next(date.fromisoformat(row[2]),row[1],date.fromisoformat(row[0]))
+        due = skin_next(date.fromisoformat(row[2]),interval.value,date.fromisoformat(row[0]))
     except (ValueError, OverflowError):
         return await interaction.response.send_message('Ungültiges Datum / Invalid date', ephemeral=True)
-    DB.execute('UPDATE skin_subscriptions SET due=? WHERE id=?',(due.isoformat(),slot_id))
-    await interaction.response.send_message(embed=skin_embed(slot_id,row[3],row[4],row[5],row[0],row[1],due.isoformat(),'✅ Skin-Slot verlängert / Slot renewed'), allowed_mentions=discord.AllowedMentions.none())
+    DB.execute('UPDATE skin_subscriptions SET due=?, interval=? WHERE id=?',(due.isoformat(),interval.value,slot_id))
+    await interaction.response.send_message(embed=skin_embed(slot_id,row[3],row[4],row[5],row[0],interval.value,due.isoformat(),'✅ Skin-Slot verlängert / Slot renewed'), allowed_mentions=discord.AllowedMentions.none())
 
 @skin_group.command(name='cancel', description='Skin-Slot beenden / End skin slot')
 async def skin_cancel(interaction: discord.Interaction, slot_id: int):
