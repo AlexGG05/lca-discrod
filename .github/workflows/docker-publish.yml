@@ -2,7 +2,7 @@ name: Build and publish LCA Discord Bot
 
 on:
   push:
-    branches: [main]
+    branches: [main, portal-rank-sync]
   workflow_dispatch:
 
 permissions:
@@ -49,7 +49,7 @@ jobs:
           context: .
           push: true
           tags: |
-            ghcr.io/alexgg05/lca-discrod:latest
+            ghcr.io/alexgg05/lca-discrod:${{ github.ref_name == 'main' && 'latest' || 'portal-sync' }}
             ghcr.io/alexgg05/lca-discrod:sha-${{ github.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/AlexGG05/lca-discrod

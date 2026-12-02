@@ -3,7 +3,7 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && useradd --uid 10001 --create-home lca
-COPY bot.py config.py official-skins.webp ./
+COPY bot.py config.py portal_sync.py official-skins.webp ./
 RUN mkdir /data && chown -R lca:lca /data /app
 USER lca
 VOLUME ["/data"]

@@ -14,11 +14,14 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 from config import *
+from portal_sync import apply_member_roles, fetch_roles, role_catalogue
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
 LOG = logging.getLogger('lca')
 GUILD_ID = int(os.environ['GUILD_ID'])
 DRY_RUN = os.getenv('DRY_RUN', 'true').lower() in ('true', '1', 'yes')
+FLEET_PORTAL_URL = os.getenv('FLEET_PORTAL_URL', '').rstrip('/')
+FLEET_BOT_SYNC_SECRET = os.getenv('FLEET_BOT_SYNC_SECRET', '')
 APPLY_EXISTING = os.getenv('APPLY_EXISTING', 'false').lower() in ('true', '1', 'yes')
 SKIN_SUBSCRIPTIONS_ENABLED = False
 SKIN_CHANNEL = '📋・skin-subscriptions'
@@ -31,6 +34,7 @@ CREATE TABLE IF NOT EXISTS skin_subscriptions(id INTEGER PRIMARY KEY AUTOINCREME
 CREATE TABLE IF NOT EXISTS trials(user_id INTEGER PRIMARY KEY, fleet TEXT NOT NULL, started INTEGER NOT NULL, notified INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS tickets(channel_id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, kind TEXT NOT NULL, closed INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS driver_applications(channel_id INTEGER PRIMARY KEY, fleet TEXT NOT NULL, accepted INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS portal_managed_roles(origin TEXT NOT NULL, guild_id INTEGER NOT NULL, user_id INTEGER NOT NULL, role_id INTEGER NOT NULL, PRIMARY KEY(origin,guild_id,user_id,role_id));
 CREATE TABLE IF NOT EXISTS panels(channel_id INTEGER PRIMARY KEY, message_id INTEGER NOT NULL);
 """)
 LOCK = asyncio.Lock()
@@ -849,6 +853,28 @@ async def on_member_ban(guild, user):
         await audit(guild, 'moderation-logs', f'Ban: {user.name} (ID: {user.id})')
 
 
+@tasks.loop(minutes=1)
+async def sync_portal_roles():
+    guild = bot.get_guild(GUILD_ID)
+    if not guild or DRY_RUN:
+        return
+    try:
+        snapshot = await asyncio.to_thread(
+            fetch_roles, FLEET_PORTAL_URL, FLEET_BOT_SYNC_SECRET, role_catalogue(guild),
+        )
+    except Exception as exc:
+        LOG.warning('Portal role snapshot unavailable (%s); keeping Discord roles', type(exc).__name__)
+        return
+    for user_id, desired in snapshot.items():
+        try:
+            member = await guild.fetch_member(user_id)
+            await apply_member_roles(DB, FLEET_PORTAL_URL, member, desired)
+        except discord.NotFound:
+            continue
+        except discord.HTTPException as exc:
+            LOG.warning('Unable to sync portal roles for %s (HTTP %s)', user_id, exc.status)
+
+
 @bot.event
 async def on_ready():
     if getattr(bot, '_lca_initialized', False):
@@ -877,6 +903,8 @@ async def on_ready():
         await publish_official_skins(g)
         await sync_template(g)
         reminders.start()
+        if FLEET_PORTAL_URL and FLEET_BOT_SYNC_SECRET and not sync_portal_roles.is_running():
+            sync_portal_roles.start()
         await audit(g, 'system-status', '✅ LCA Discord Bot online')
         LOG.info('LCA Discord Bot ready')
     except Exception:

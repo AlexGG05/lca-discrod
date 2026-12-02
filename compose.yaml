@@ -1,12 +1,14 @@
 services:
   lca-discord:
-    image: ghcr.io/alexgg05/lca-discrod:latest
+    image: ghcr.io/alexgg05/lca-discrod:portal-sync
     restart: unless-stopped
     environment:
       DISCORD_TOKEN: ${DISCORD_TOKEN:?Set DISCORD_TOKEN in Arcane stack variables}
       GUILD_ID: ${GUILD_ID:?Set GUILD_ID in Arcane stack variables}
       DRY_RUN: ${DRY_RUN:-false}
       APPLY_EXISTING: ${APPLY_EXISTING:-false}
+      FLEET_PORTAL_URL: ${FLEET_PORTAL_URL:-}
+      FLEET_BOT_SYNC_SECRET: ${FLEET_BOT_SYNC_SECRET:-}
       DATA_DIR: /data
     volumes:
       - lca_discord_data:/data
