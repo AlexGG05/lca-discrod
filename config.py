@@ -24,7 +24,7 @@ CATS = {
 'COMMUNITY': '💬・general-de|💬・general-en|👋・introductions|📸・screenshots|🎬・clips-and-videos|💭・off-topic|💡・suggestions|v:Community Lounge 01|v:Community Lounge 02|v:AFK',
 'LCA MEMBERS': '📢・internal-announcements|💬・member-chat|📋・driver-information|📅・absence-notice|🎨・official-skins|📥・downloads-and-tools|💡・member-feedback|v:Drivers Lounge',
 'TRUCK DIVISION': '📢・truck-announcements|💬・truck-chat|📅・truck-dispatch|📋・truck-information|📸・truck-gallery|v:Truck Convoy 01|v:Truck Convoy 02|v:Truck Dispatch Office',
-'ESCORT DIVISION': '📢・escort-announcements|💬・escort-chat|📅・escort-dispatch|🚨・escort-requests|📋・escort-information|v:Escort Operations 01|v:Escort Operations 02|v:Escort Dispatch Office',
+'ESCORT DIVISION': '📢・escort-announcements|💬・escort-chat|📅・escort-dispatch|🚨・escort-requests|📋・escort-information|📸・escort-gallery|v:Escort Operations 01|v:Escort Operations 02|v:Escort Dispatch Office',
 'BUS DIVISION': '📢・bus-announcements|💬・bus-chat|📅・bus-dispatch|📋・bus-information|📸・bus-gallery|v:Bus Operations 01|v:Bus Operations 02|v:Bus Dispatch Office',
 'EVENTS & CONVOYS': '📅・upcoming-events|📝・convoy-registration|📋・convoy-information|💬・event-chat|📸・event-gallery|v:Event Briefing|v:Convoy 01|v:Convoy 02|v:Event Control',
 'PARTNERSHIPS': '📢・partner-announcements|💬・partner-chat|📅・joint-events|🎫・partnership-request|v:Partner Meeting',
