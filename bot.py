@@ -512,6 +512,21 @@ def skin_next(start, interval, anchor=None):
     m += 1
     return date(year, m, min(anchor.day, calendar.monthrange(year, m)[1]))
 
+def skin_embed(sid, uid, name, skin, starts, interval, due, title=None):
+    remaining = (date.fromisoformat(due) - date.today()).days
+    status = '🔴 Überfällig / Overdue' if remaining < 0 else '🟠 Heute fällig / Due today' if remaining == 0 else '🟡 Bald fällig / Due soon' if remaining <= 7 else '🟢 Aktiv / Active'
+    color = 0xed4245 if remaining <= 0 else 0xfee75c if remaining <= 7 else 0x3498db
+    e = discord.Embed(title=title or f'🎨 {skin}', color=color)
+    if title:
+        e.description = f'**{discord.utils.escape_markdown(skin)}**'
+    e.add_field(name='Auftraggeber / Requested by', value=f'<@{uid}> ({discord.utils.escape_markdown(name)})', inline=False)
+    e.add_field(name='Startdatum / Start', value=date.fromisoformat(starts).strftime('%d.%m.%Y'), inline=True)
+    e.add_field(name='Intervall / Billing', value='Monatlich / Monthly' if interval == 'monthly' else 'Jährlich / Yearly', inline=True)
+    e.add_field(name='Nächste Verlängerung / Renewal', value=date.fromisoformat(due).strftime('%d.%m.%Y'), inline=False)
+    e.add_field(name='Status', value=f'{status} · {abs(remaining)} Tage / days' if remaining else status, inline=False)
+    e.set_footer(text=f'LCA Transport Group • HaulMP • Slot #{sid}')
+    return e
+
 class SkinGroup(app_commands.Group):
     async def interaction_check(self, interaction: discord.Interaction):
         if (DRY_RUN or not interaction.guild or not is_staff(interaction.user, EXEC)
@@ -536,7 +551,7 @@ async def skin_add(interaction: discord.Interaction, member: discord.Member, ski
         return await interaction.response.send_message('Skin: 1–200 Zeichen / characters', ephemeral=True)
     cur = DB.execute('INSERT INTO skin_subscriptions(user_id,username,skin,starts,interval,due) VALUES (?,?,?,?,?,?)',
                      (member.id, member.name, skin.strip(), starts.isoformat(), interval.value, due.isoformat()))
-    await interaction.response.send_message(f'✅ Skin #{cur.lastrowid} | {member.mention} | {discord.utils.escape_markdown(skin)} | Start: {starts} | {interval.name} | Verlängerung / Renewal: {due}', allowed_mentions=discord.AllowedMentions.none())
+    await interaction.response.send_message(embed=skin_embed(cur.lastrowid, member.id, member.name, skin.strip(), starts.isoformat(), interval.value, due.isoformat(), '✅ Skin-Slot erfasst / Slot recorded'), allowed_mentions=discord.AllowedMentions.none())
 
 @skin_group.command(name='list', description='Aktive Skin-Slots anzeigen / List active skin slots')
 async def skin_list(interaction: discord.Interaction):
@@ -544,16 +559,17 @@ async def skin_list(interaction: discord.Interaction):
     await interaction.response.defer(ephemeral=True)
     if not rows:
         return await interaction.followup.send('Keine aktiven Skin-Slots / No active slots', ephemeral=True)
+    due_count = sum(row[6] <= date.today().isoformat() for row in rows)
+    overview = discord.Embed(title='📋 HaulMP Skin-Slots', description=f'**{len(rows)}** aktive Slots / active slots · **{due_count}** fällig / due', color=0x3498db)
+    overview.set_footer(text='LCA Transport Group • Executive Office • Nach Fälligkeit sortiert')
+    await interaction.followup.send(embed=overview, ephemeral=True)
     for i in range(0,len(rows),5):
-        lines = []
-        for sid,uid,name,skin,starts,interval,due in rows[i:i+5]:
-            status = '⚠️ Fällig / Due' if due <= date.today().isoformat() else 'Aktiv / Active'
-            lines.append(f'#{sid} | <@{uid}> ({name}) | {discord.utils.escape_markdown(skin)} | {starts} | {interval} | {due} | {status}')
-        await interaction.followup.send('\n'.join(lines), ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+        await interaction.followup.send(embeds=[skin_embed(*row) for row in rows[i:i+5]], ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
 
 @skin_group.command(name='renew', description='Verlängerung erfassen / Record renewal')
 async def skin_renew(interaction: discord.Interaction, slot_id: int):
-    row = DB.execute('SELECT starts,interval,due FROM skin_subscriptions WHERE id=? AND active=1',(slot_id,)).fetchone()
+    row = DB.execute('SELECT starts,interval,due,user_id,username,skin FROM skin_subscriptions WHERE id=? AND active=1',(slot_id,)).fetchone()
     if not row:
         return await interaction.response.send_message('Slot nicht gefunden / Slot not found', ephemeral=True)
     try:
@@ -561,12 +577,15 @@ async def skin_renew(interaction: discord.Interaction, slot_id: int):
     except (ValueError, OverflowError):
         return await interaction.response.send_message('Ungültiges Datum / Invalid date', ephemeral=True)
     DB.execute('UPDATE skin_subscriptions SET due=? WHERE id=?',(due.isoformat(),slot_id))
-    await interaction.response.send_message(f'✅ Skin #{slot_id} verlängert / renewed. Next: {due}')
+    await interaction.response.send_message(embed=skin_embed(slot_id,row[3],row[4],row[5],row[0],row[1],due.isoformat(),'✅ Skin-Slot verlängert / Slot renewed'), allowed_mentions=discord.AllowedMentions.none())
 
 @skin_group.command(name='cancel', description='Skin-Slot beenden / End skin slot')
 async def skin_cancel(interaction: discord.Interaction, slot_id: int):
     cur = DB.execute('UPDATE skin_subscriptions SET active=0 WHERE id=? AND active=1',(slot_id,))
-    await interaction.response.send_message(f'Skin #{slot_id}: beendet / ended' if cur.rowcount else 'Slot nicht gefunden / Slot not found', ephemeral=not bool(cur.rowcount))
+    if cur.rowcount:
+        await interaction.response.send_message(embed=discord.Embed(title='Skin-Slot beendet / Slot ended', description=f'Slot #{slot_id}', color=0x747f8d))
+    else:
+        await interaction.response.send_message('Slot nicht gefunden / Slot not found', ephemeral=True)
 
 bot.tree.add_command(skin_group, guild=guild_commands)
 
