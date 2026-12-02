@@ -1,6 +1,7 @@
 """Read the portal's role assignments and manage only roles added by this integration."""
 import json
 import re
+from uuid import UUID
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -44,7 +45,7 @@ def role_catalogue(guild):
     ]
 
 
-def fetch_roles(origin, secret, roles, sync_origin=""):
+def fetch_roles(origin, secret, roles, sync_origin="", completed=()):
     url = urlsplit(origin)
     if (url.scheme != 'https' or not url.hostname or url.username or url.password
             or url.path.rstrip('/') or url.query or url.fragment or len(secret) < 32):
@@ -57,7 +58,7 @@ def fetch_roles(origin, secret, roles, sync_origin=""):
         handlers.append(ProxyHandler({}))
     req = Request(
         endpoint + '/api/fleet?action=discord-roles',
-        data=json.dumps({'roles': roles}).encode(),
+        data=json.dumps({'roles': roles, **({'completedRemovals': sorted(completed)} if completed else {})}).encode(),
         headers={
             'Authorization': f'Bearer {secret}',
             'Content-Type': 'application/json',
@@ -74,7 +75,8 @@ def fetch_roles(origin, secret, roles, sync_origin=""):
             raise portal_error(exc) from None
     if len(payload) > 8 * 1024 * 1024:
         raise ValueError('Portal role snapshot too large')
-    members = json.loads(payload)['members']
+    snapshot = json.loads(payload)
+    members = snapshot['members']
     snowflake = re.compile(r'[0-9]{17,20}')
     if not isinstance(members, dict) or any(
         not snowflake.fullmatch(user) or not isinstance(roles, list)
@@ -82,7 +84,23 @@ def fetch_roles(origin, secret, roles, sync_origin=""):
         for user, roles in members.items()
     ):
         raise ValueError('Invalid portal role snapshot')
-    return {int(user): {int(role) for role in roles} for user, roles in members.items()}
+    removals = {}
+    for item in snapshot.get('removals', []):
+        job = str(UUID(item['id']))
+        discord_id = item['discordId']
+        if not snowflake.fullmatch(discord_id):
+            raise ValueError('Invalid Discord role removal')
+        removals[job] = int(discord_id)
+    return {int(user): {int(role) for role in roles} for user, roles in members.items()}, removals
+
+
+async def remove_account_roles(member):
+    roles = [role for role in member.roles if not role.is_default() and not role.managed]
+    assignable = [role for role in roles if role.is_assignable()]
+    if assignable:
+        await member.remove_roles(*assignable, reason='LCA Fahrerportal: account deleted')
+    return len(assignable) == len(roles)
+
 
 
 async def apply_member_roles(db, origin, member, desired):

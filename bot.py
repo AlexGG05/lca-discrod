@@ -14,7 +14,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 from config import *
-from portal_sync import PortalHTTPError, apply_member_roles, fetch_roles, role_catalogue
+from portal_sync import PortalHTTPError, apply_member_roles, fetch_roles, remove_account_roles, role_catalogue
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
 LOG = logging.getLogger('lca')
@@ -851,14 +851,18 @@ async def on_member_ban(guild, user):
         await audit(guild, 'moderation-logs', f'Ban: {user.name} (ID: {user.id})')
 
 
+completed_role_removals = set()
+
+
 @tasks.loop(minutes=1)
 async def sync_portal_roles():
     guild = bot.get_guild(GUILD_ID)
     if not guild or DRY_RUN:
         return
     try:
-        snapshot = await asyncio.to_thread(
-            fetch_roles, FLEET_PORTAL_URL, FLEET_BOT_SYNC_SECRET, role_catalogue(guild), FLEET_PORTAL_SYNC_URL,
+        snapshot, removals = await asyncio.to_thread(
+            fetch_roles, FLEET_PORTAL_URL, FLEET_BOT_SYNC_SECRET, role_catalogue(guild),
+            FLEET_PORTAL_SYNC_URL, completed_role_removals,
         )
     except PortalHTTPError as exc:
         LOG.warning('Portal role sync failed: %s', exc)
@@ -867,6 +871,26 @@ async def sync_portal_roles():
         LOG.warning('Portal role snapshot unavailable (%s via %s); keeping Discord roles',
                     type(exc).__name__, 'Docker network' if FLEET_PORTAL_SYNC_URL else 'public URL')
         return
+    completed_role_removals.clear()
+    for job, user_id in removals.items():
+        try:
+            member = await guild.fetch_member(user_id)
+        except discord.NotFound:
+            member = None
+        except discord.HTTPException as exc:
+            LOG.warning('Unable to fetch member for portal role removal %s (HTTP %s)', job, exc.status)
+            continue
+        try:
+            if member is not None and not await remove_account_roles(member):
+                LOG.warning('Discord role hierarchy blocks part of portal role removal %s', job)
+                continue
+        except discord.HTTPException as exc:
+            LOG.warning('Unable to finish portal role removal %s (HTTP %s)', job, exc.status)
+            continue
+        DB.execute('DELETE FROM portal_managed_roles WHERE origin=? AND guild_id=? AND user_id=?',
+                   (FLEET_PORTAL_URL, guild.id, user_id))
+        completed_role_removals.add(job)
+
     for user_id, desired in snapshot.items():
         try:
             member = await guild.fetch_member(user_id)
