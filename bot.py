@@ -1,5 +1,7 @@
 """LCA Transport Group: safe Discord bootstrap and persistent management bot."""
 import asyncio
+import calendar
+from datetime import date
 import io
 import logging
 import os
@@ -23,6 +25,7 @@ DATA.mkdir(parents=True, exist_ok=True)
 DB = sqlite3.connect(DATA / 'lca.sqlite', isolation_level=None)
 DB.execute('PRAGMA journal_mode=WAL')
 DB.executescript("""
+CREATE TABLE IF NOT EXISTS skin_subscriptions(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, username TEXT NOT NULL, skin TEXT NOT NULL, starts TEXT NOT NULL, interval TEXT NOT NULL, due TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS trials(user_id INTEGER PRIMARY KEY, fleet TEXT NOT NULL, started INTEGER NOT NULL, notified INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS tickets(channel_id INTEGER PRIMARY KEY, owner_id INTEGER NOT NULL, kind TEXT NOT NULL, closed INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS panels(channel_id INTEGER PRIMARY KEY, message_id INTEGER NOT NULL);
@@ -266,6 +269,16 @@ async def ensure_channels(g):
             elif APPLY_EXISTING or label == '🚛・lca-convoy-server':
                 await c.edit(overwrites=permissions)
 
+    cat = discord.utils.get(g.categories, name='EXECUTIVE OFFICE')
+    name = '📋・skin-subscriptions'
+    if not DRY_RUN and cat:
+        existing = discord.utils.get(cat.text_channels, name=name)
+        permissions = overwrites(g, EXEC)
+        if not existing:
+            await g.create_text_channel(name, category=cat, overwrites=permissions)
+        else:
+            await existing.edit(overwrites=permissions)
+
     # Additional read-only staff reference, separate from the original 95-channel baseline.
     cat = discord.utils.get(g.categories, name='STAFF AREA')
     name = '🤖・command-reference'
@@ -280,6 +293,8 @@ async def ensure_channels(g):
 
 MESSAGES['command-reference'] = "**🛠️ LCA Bot – Command Reference / Befehlsübersicht**\n\n`/verify` — Regeln akzeptieren / Accept rules (everyone)\n`/trial member fleet` — 7 Tage Probezeit starten / Start 7-day trial (CEO, COO, HR)\n`/promote member` — Nach 7 Tagen aufnehmen / Approve after 7 days (CEO, COO, HR, responsible Fleet Manager)\n`/fleet member fleet` — Hauptflotte wechseln / Change primary fleet (CEO, COO, HR)\n`/absence on_leave` — Abwesenheit setzen / Toggle leave (LCA Member)\n`/close` — Ticket schließen / Close ticket (ticket owner or assigned staff)\n`/template` — Servervorlage aktualisieren / Sync server template (CEO, COO)\n\n**Flotten / Fleets:** Truck, Escort, Bus.\nBefehle im jeweiligen passenden Kanal ausführen / Run commands in the appropriate channel."
 
+
+MESSAGES['skin-subscriptions'] = '**HaulMP Skin-Slots**\n`/skin add` – Slot erfassen / Record slot\n`/skin list` – Übersicht / Overview\n`/skin renew` – Verlängerung / Renewal\n`/skin cancel` – Beenden / End slot'
 
 MESSAGES['lca-convoy-server'] = 'LCA Convoy Server'
 
@@ -487,6 +502,73 @@ async def template(interaction: discord.Interaction):
     await interaction.response.defer(ephemeral=True)
     url = await sync_template(interaction.guild)
     await interaction.followup.send(url or 'Servervorlage nicht verfügbar / Template unavailable', ephemeral=True)
+
+
+
+def skin_next(start, interval, anchor=None):
+    anchor = anchor or start
+    month = start.year * 12 + start.month - 1 + (12 if interval == 'yearly' else 1)
+    year, m = divmod(month, 12)
+    m += 1
+    return date(year, m, min(anchor.day, calendar.monthrange(year, m)[1]))
+
+class SkinGroup(app_commands.Group):
+    async def interaction_check(self, interaction: discord.Interaction):
+        if (DRY_RUN or not interaction.guild or not is_staff(interaction.user, EXEC)
+                or not interaction.channel or interaction.channel.name != '📋・skin-subscriptions'
+                or not interaction.channel.category or interaction.channel.category.name != 'EXECUTIVE OFFICE'):
+            await interaction.response.send_message('Nur CEO/COO im Skin-Verwaltungskanal / Executive channel only', ephemeral=True)
+            return False
+        return True
+
+skin_group = SkinGroup(name='skin', description='HaulMP Skin-Slots verwalten / Manage skin slots')
+
+@skin_group.command(name='add', description='Skin-Slot erfassen / Record skin slot')
+@app_commands.choices(interval=[app_commands.Choice(name='Monatlich / Monthly', value='monthly'), app_commands.Choice(name='Jährlich / Yearly', value='yearly')])
+@app_commands.describe(start='Startdatum YYYY-MM-DD', skin='Skin oder Fahrzeug / Skin or vehicle')
+async def skin_add(interaction: discord.Interaction, member: discord.Member, skin: str, start: str, interval: app_commands.Choice[str]):
+    try:
+        starts = date.fromisoformat(start)
+        due = skin_next(starts, interval.value)
+    except (ValueError, OverflowError):
+        return await interaction.response.send_message('Ungültiges Datum / Invalid date (YYYY-MM-DD)', ephemeral=True)
+    if not skin.strip() or len(skin) > 200:
+        return await interaction.response.send_message('Skin: 1–200 Zeichen / characters', ephemeral=True)
+    cur = DB.execute('INSERT INTO skin_subscriptions(user_id,username,skin,starts,interval,due) VALUES (?,?,?,?,?,?)',
+                     (member.id, member.name, skin.strip(), starts.isoformat(), interval.value, due.isoformat()))
+    await interaction.response.send_message(f'✅ Skin #{cur.lastrowid} | {member.mention} | {discord.utils.escape_markdown(skin)} | Start: {starts} | {interval.name} | Verlängerung / Renewal: {due}', allowed_mentions=discord.AllowedMentions.none())
+
+@skin_group.command(name='list', description='Aktive Skin-Slots anzeigen / List active skin slots')
+async def skin_list(interaction: discord.Interaction):
+    rows = DB.execute('SELECT id,user_id,username,skin,starts,interval,due FROM skin_subscriptions WHERE active=1 ORDER BY due,id').fetchall()
+    await interaction.response.defer(ephemeral=True)
+    if not rows:
+        return await interaction.followup.send('Keine aktiven Skin-Slots / No active slots', ephemeral=True)
+    for i in range(0,len(rows),5):
+        lines = []
+        for sid,uid,name,skin,starts,interval,due in rows[i:i+5]:
+            status = '⚠️ Fällig / Due' if due <= date.today().isoformat() else 'Aktiv / Active'
+            lines.append(f'#{sid} | <@{uid}> ({name}) | {discord.utils.escape_markdown(skin)} | {starts} | {interval} | {due} | {status}')
+        await interaction.followup.send('\n'.join(lines), ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+
+@skin_group.command(name='renew', description='Verlängerung erfassen / Record renewal')
+async def skin_renew(interaction: discord.Interaction, slot_id: int):
+    row = DB.execute('SELECT starts,interval,due FROM skin_subscriptions WHERE id=? AND active=1',(slot_id,)).fetchone()
+    if not row:
+        return await interaction.response.send_message('Slot nicht gefunden / Slot not found', ephemeral=True)
+    try:
+        due = skin_next(date.fromisoformat(row[2]),row[1],date.fromisoformat(row[0]))
+    except (ValueError, OverflowError):
+        return await interaction.response.send_message('Ungültiges Datum / Invalid date', ephemeral=True)
+    DB.execute('UPDATE skin_subscriptions SET due=? WHERE id=?',(due.isoformat(),slot_id))
+    await interaction.response.send_message(f'✅ Skin #{slot_id} verlängert / renewed. Next: {due}')
+
+@skin_group.command(name='cancel', description='Skin-Slot beenden / End skin slot')
+async def skin_cancel(interaction: discord.Interaction, slot_id: int):
+    cur = DB.execute('UPDATE skin_subscriptions SET active=0 WHERE id=? AND active=1',(slot_id,))
+    await interaction.response.send_message(f'Skin #{slot_id}: beendet / ended' if cur.rowcount else 'Slot nicht gefunden / Slot not found', ephemeral=not bool(cur.rowcount))
+
+bot.tree.add_command(skin_group, guild=guild_commands)
 
 
 @tasks.loop(minutes=15)
