@@ -1,8 +1,34 @@
 """Read the portal's role assignments and manage only roles added by this integration."""
 import json
 import re
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+class PortalHTTPError(Exception):
+    pass
+
+
+def portal_error(exc):
+    try:
+        payload = json.loads(exc.read(4096))
+        code = payload.get('error') if isinstance(payload, dict) else None
+    except (OSError, ValueError):
+        code = None
+    reason = {
+        'invalid-bot-token': 'verify the same FLEET_BOT_SYNC_SECRET (at least 32 characters) in both projects',
+        'email-verification-required': 'the website may be running an older image without role catalogue support',
+        'invalid-discord-role-catalogue': 'the website rejected the Discord role catalogue',
+    }.get(code if isinstance(code, str) else None)
+    if reason is None:
+        if 300 <= exc.code < 400:
+            reason = 'FLEET_PORTAL_URL must be the final HTTPS origin without a redirect'
+        elif exc.code == 403:
+            reason = 'the website or its reverse proxy refused the role sync request'
+        else:
+            reason = 'verify the website and its proxy logs for the role sync request'
+    return PortalHTTPError(f'HTTP {exc.code}: {reason}')
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -30,11 +56,16 @@ def fetch_roles(origin, secret, roles):
             'Authorization': f'Bearer {secret}',
             'Content-Type': 'application/json',
             'Accept': 'application/json',
+            'User-Agent': 'LCA-DiscordBot/1.0',
         },
         method='POST',
     )
-    with build_opener(NoRedirect()).open(req, timeout=15) as response:
-        payload = response.read(8 * 1024 * 1024 + 1)
+    try:
+        with build_opener(NoRedirect()).open(req, timeout=15) as response:
+            payload = response.read(8 * 1024 * 1024 + 1)
+    except HTTPError as exc:
+        with exc:
+            raise portal_error(exc) from None
     if len(payload) > 8 * 1024 * 1024:
         raise ValueError('Portal role snapshot too large')
     members = json.loads(payload)['members']

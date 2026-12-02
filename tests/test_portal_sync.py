@@ -1,10 +1,13 @@
+import io
 import json
 import sqlite3
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from portal_sync import apply_member_roles, fetch_roles, role_catalogue
+from urllib.error import HTTPError
+
+from portal_sync import PortalHTTPError, apply_member_roles, fetch_roles, role_catalogue
 
 
 class PortalSyncTest(unittest.IsolatedAsyncioTestCase):
@@ -28,6 +31,16 @@ class PortalSyncTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(req.data), {
             'roles': [{'id': str(role.id), 'name': 'LCA Member', 'assignable': True}],
         })
+
+    def test_portal_rejection_reports_status_without_echoing_body(self):
+        opener = MagicMock()
+        opener.open.side_effect = HTTPError(
+            'https://portal.example', 401, 'Unauthorized', {},
+            io.BytesIO(b'{"error":"invalid-bot-token","detail":"sensitive test value"}'),
+        )
+        with patch('portal_sync.build_opener', return_value=opener):
+            with self.assertRaisesRegex(PortalHTTPError, r'^HTTP 401: verify the same FLEET_BOT_SYNC_SECRET[^:]*$'):
+                fetch_roles('https://portal.example', 'test' * 8, [])
 
     async def test_removal_preserves_roles_granted_outside_the_portal(self):
         with sqlite3.connect(':memory:') as db:
