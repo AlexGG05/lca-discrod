@@ -25,7 +25,7 @@ FLEET_BOT_SYNC_SECRET = os.getenv('FLEET_BOT_SYNC_SECRET', '')
 FLEET_PORTAL_SYNC_URL = os.getenv('FLEET_PORTAL_SYNC_URL', '').rstrip('/')
 APPLY_EXISTING = os.getenv('APPLY_EXISTING', 'false').lower() in ('true', '1', 'yes')
 SKIN_SUBSCRIPTIONS_ENABLED = False
-SKIN_CHANNEL = '📋・skin-subscriptions'
+SKIN_CHANNEL = '💬・executive-chat'
 DATA = Path(os.getenv('DATA_DIR', '/data'))
 DATA.mkdir(parents=True, exist_ok=True)
 DB = sqlite3.connect(DATA / 'lca.sqlite', isolation_level=None)
@@ -110,7 +110,7 @@ def channel_rights(g, index, name):
     moderators = list(EXEC)
     readonly = index in (0, 13) or key in {
         'apply-now', 'internal-announcements',
-        'driver-information', 'official-skins',
+        'official-skins',
         'partner-announcements',
         'support-information', 'create-ticket',
         'staff-announcements', 'select-roles',
@@ -166,11 +166,15 @@ MESSAGES = {
     'rules': '🇩🇪 Respektvoller Umgang, realistisches Fahren, Plattformregeln beachten. Kein Racing, keine absichtlichen Kollisionen, keine Belästigung. Interne Informationen vertraulich halten.\n🇬🇧 Be respectful, drive realistically, follow platform rules. No racing, deliberate collisions or harassment. Keep internal information confidential.',
     'about-lca': '🇩🇪 Internationale virtuelle Spedition mit LKW-, Begleit- und Busflotte.\n🇬🇧 International virtual transport company with Truck, Escort and Bus fleets.\n**Driven Beyond Borders**',
     'company-structure': 'CEO → COO → Group Management / Fleet Managers → Dispatchers → Drivers.\nAll divisions belong to LCA Transport Group.',
-    'official-links': '**Official Links / Offizielle Links**\n🌐 Website: https://lcatransport.com\n💬 Discord: https://discord.gg/yp2PFABAzh\n🚛 TruckersMP: https://truckersmp.com/vtc/89370\n🚛 HaulMP: https://vtc.haulmp.com/lca',
+
     'select-roles': '🇩🇪 Wähle deine Sprachen, Plattformen und Benachrichtigungen.\n🇬🇧 Choose your languages, platforms and notifications.',
     'apply-now': '🇩🇪 [Im Fahrerportal bewerben](https://lcatransport.com/bewerben?lang=de)\n'
                  '🇬🇧 [Apply in the driver portal](https://lcatransport.com/bewerben?lang=en)',
-    'driver-information': (
+    'official-links': (
+        '**Official Links / Offizielle Links**\n🌐 Website: https://lcatransport.com\n'
+        '💬 Discord: https://discord.gg/yp2PFABAzh\n🚛 TruckersMP: https://truckersmp.com/vtc/89370\n'
+        '🚛 HaulMP: https://vtc.haulmp.com/lca\n\n'
+
         '🇩🇪 [Fahrerportal](https://lcatransport.com/fahrerportal?lang=de) · Fahrtenbuch, ETS2-Client, Dispo, Abwesenheit und Feedback.\n'
         '🇬🇧 [Driver portal](https://lcatransport.com/fahrerportal?lang=en) · Trip log, ETS2 client, dispatch, absences and feedback.\n'
         '📅 [Termine / Events](https://lcatransport.com/fahrerportal?area=events) · '
@@ -515,24 +519,6 @@ async def ensure_channels(g):
             elif APPLY_EXISTING:
                 await c.edit(overwrites=permissions)
 
-    cat = discord.utils.get(g.categories, name='EXECUTIVE OFFICE')
-    if not DRY_RUN and cat:
-        existing = discord.utils.get(cat.text_channels, name=SKIN_CHANNEL)
-        permissions = overwrites(g, EXEC)
-        if SKIN_SUBSCRIPTIONS_ENABLED:
-            if not existing:
-                await g.create_text_channel(SKIN_CHANNEL, category=cat, overwrites=permissions)
-            elif existing.overwrites != permissions:
-                await existing.edit(overwrites=permissions)
-        elif existing:
-            # Keep channel history while denying access to non-administrators.
-            archived = {g.default_role: discord.PermissionOverwrite(view_channel=False, send_messages=False)}
-            if g.me:
-                archived[g.me] = permissions[g.me]
-            if existing.overwrites != archived:
-                await existing.edit(overwrites=archived, reason='Skin subscriptions disabled')
-
-    # Additional read-only staff reference, separate from the original 95-channel baseline.
     cat = discord.utils.get(g.categories, name='STAFF AREA')
     name = '🤖・command-reference'
     existing = discord.utils.get(cat.channels, name=name) if cat else None
@@ -546,9 +532,6 @@ async def ensure_channels(g):
 
 MESSAGES['command-reference'] = "**🛠️ LCA Bot – Command Reference / Befehlsübersicht**\n\n`/trial member fleet` — 7 Tage Probezeit starten / Start 7-day trial (CEO, COO, HR)\n`/promote member` — Nach 7 Tagen aufnehmen / Approve after 7 days (CEO, COO, HR, responsible Fleet Manager)\n`/fleet member fleet` — Hauptflotte wechseln / Change primary fleet (CEO, COO, HR)\n`/absence on_leave` — Abwesenheit setzen / Toggle leave (LCA Member)\n`/close` — Ticket schließen / Close ticket (ticket owner or assigned staff)\n`/template` — Servervorlage aktualisieren / Sync server template (CEO, COO)\n\n**Flotten / Fleets:** Truck, Escort, Bus.\nBefehle im jeweiligen passenden Kanal ausführen / Run commands in the appropriate channel."
 
-
-if SKIN_SUBSCRIPTIONS_ENABLED:
-    MESSAGES['skin-subscriptions'] = '**HaulMP Skin-Slots**\n`/skin add` – Slot erfassen / Record slot\n`/skin list` – Übersicht / Overview\n`/skin renew` – Verlängerung / Renewal\n`/skin cancel` – Beenden / End slot'
 
 
 OFFICIAL_MESSAGES = {
@@ -628,7 +611,7 @@ async def publish_panels(g):
                 if existing.author.id == bot.user.id:
                     if key == 'apply-now' and (existing.content != text or existing.components):
                         await existing.edit(content=text, view=None)
-                    elif key in ('welcome', 'official-links', 'command-reference', 'driver-information') and existing.content != text:
+                    elif key in ('welcome', 'official-links', 'command-reference') and existing.content != text:
                         await existing.edit(content=text)
                     elif key == 'create-ticket':
                         existing_options = [option.label for row in existing.components
@@ -789,7 +772,7 @@ class SkinGroup(app_commands.Group):
         if (DRY_RUN or not interaction.guild or not is_staff(interaction.user, EXEC)
                 or not interaction.channel or interaction.channel.name != SKIN_CHANNEL
                 or not interaction.channel.category or interaction.channel.category.name != 'EXECUTIVE OFFICE'):
-            await interaction.response.send_message('Nur CEO/COO im Skin-Verwaltungskanal / Executive channel only', ephemeral=True)
+            await interaction.response.send_message('Nur CEO/COO in #executive-chat / CEO or COO in #executive-chat only', ephemeral=True)
             return False
         return True
 

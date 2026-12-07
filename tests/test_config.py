@@ -6,7 +6,7 @@ class TestLcaConfig(unittest.TestCase):
         self.assertEqual(len(ROLES), 32)
         self.assertEqual(len(set(ROLES)), 32)
         self.assertEqual(len(CATS), 14)
-        self.assertEqual(sum(map(len, CATS.values())), 76)
+        self.assertEqual(sum(map(len, CATS.values())), 70)
         self.assertEqual(sum(n.startswith('v:') for group in CATS.values() for n in group), 22)
     def test_portal_channels_are_retired(self):
         for category, retired in PORTAL_ARCHIVE_CHANNELS.items():

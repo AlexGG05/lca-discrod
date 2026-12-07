@@ -38,16 +38,18 @@ CATS = {
 # channel name so custom channels elsewhere on the server are untouched.
 PORTAL_ARCHIVE_CHANNELS = {
     'RECRUITMENT': {'📋・requirements', '📝・how-to-apply'},
-    'LCA MEMBERS': {'📅・absence-notice', '📥・downloads-and-tools', '💡・member-feedback'},
-    'TRUCK DIVISION': {'📅・truck-dispatch'},
-    'ESCORT DIVISION': {'📅・escort-dispatch', '🚨・escort-requests'},
-    'BUS DIVISION': {'📅・bus-dispatch'},
+    'COMMUNITY': {'💡・suggestions'},
+    'LCA MEMBERS': {'📋・driver-information', '📅・absence-notice', '📥・downloads-and-tools', '💡・member-feedback'},
+    'TRUCK DIVISION': {'📅・truck-dispatch', '📋・truck-information'},
+    'ESCORT DIVISION': {'📅・escort-dispatch', '🚨・escort-requests', '📋・escort-information'},
+    'BUS DIVISION': {'📅・bus-dispatch', '📋・bus-information'},
     'EVENTS & CONVOYS': {
         '📅・upcoming-events', '📝・convoy-registration', '📋・convoy-information',
         '📸・event-gallery', '🚛・lca-convoy-server',
     },
     'PARTNERSHIPS': {'📅・joint-events', '🎫・partnership-request'},
-    'STAFF AREA': {'📅・event-planning'},
+    'STAFF AREA': {'📅・event-planning', '📋・fleet-coordination', '📋・fleet-cordination'},
+    'EXECUTIVE OFFICE': {'📋・skin-subscriptions'},
     'HUMAN RESOURCES': {'📥・applications', '🆕・trial-drivers', '👥・member-management', '⬆️・promotions'},
 }
 PORTAL_TICKETS = {
@@ -73,4 +75,4 @@ TICKETS = {
 }
 assert len(ROLES) == len(set(ROLES)) == 32
 assert len(CATS) == 14
-assert sum(len(c) for c in CATS.values()) == 76
+assert sum(len(c) for c in CATS.values()) == 70
