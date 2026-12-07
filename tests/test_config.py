@@ -1,5 +1,5 @@
 import unittest
-from config import FLEETS, ROLES, CATS, SELF, TICKETS, ACCESS, DRIVERS, EXEC, PORTAL_ARCHIVE_CHANNELS, PORTAL_TICKETS, RETIRED_FLEET_CATEGORIES
+from config import FLEETS, ROLES, CATS, SELF, TICKETS, ACCESS, DRIVERS, EXEC, PORTAL_ARCHIVE_CHANNELS, PORTAL_TICKETS, RETIRED_FLEET_CATEGORIES, is_retired_fleet_category
 
 class TestLcaConfig(unittest.TestCase):
     def test_exact_counts(self):
@@ -22,6 +22,12 @@ class TestLcaConfig(unittest.TestCase):
             self.assertIn(fleet.upper() + ' DIVISION', RETIRED_FLEET_CATEGORIES)
             self.assertNotIn(fleet.upper() + ' DIVISION', CATS)
             self.assertIn(fleet + ' Fleet Manager', ROLES)
+    def test_retired_fleet_category_name_variants(self):
+        for name in ('Truck Division', 'Escort Divison', 'Bus Divison', '🚛・Truck-Division'):
+            self.assertTrue(is_retired_fleet_category(name), name)
+        for name in ('LCA MEMBERS', 'Truck Division Archive', 'Partner Truck Division'):
+            self.assertFalse(is_retired_fleet_category(name), name)
+
     def test_shared_member_channels(self):
         channels = CATS['LCA MEMBERS']
         self.assertIn('📸・member-gallery', channels)

@@ -1,3 +1,5 @@
+import re
+
 FLEETS = ['Truck', 'Escort', 'Bus']
 EXEC = ['Chief Executive Officer', 'Chief Operating Officer']
 GROUP = ['Human Resources Manager', 'Community Manager', 'Event Manager', 'Media Manager']
@@ -32,6 +34,14 @@ CATS = {
 'SYSTEM & LOGS': '📋・audit-logs|🛡️・moderation-logs|👥・member-logs|🎫・ticket-logs|🤖・bot-commands|🟢・system-status'
 }
 RETIRED_FLEET_CATEGORIES = {fleet.upper() + ' DIVISION' for fleet in FLEETS}
+
+
+def is_retired_fleet_category(name):
+    words = ' '.join(re.findall(r'[A-Z]+', name.upper()))
+    if words.endswith(' DIVISON'):
+        words = words.removesuffix(' DIVISON') + ' DIVISION'
+    return words in RETIRED_FLEET_CATEGORIES
+
 
 # These channels have a replacement in the portal. Match category and exact
 # channel name so custom channels elsewhere on the server are untouched.

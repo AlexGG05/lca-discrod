@@ -463,11 +463,11 @@ async def ensure_roles(g):
 
 
 async def archive_portal_channels(g):
-    fleet_categories = [category for category in g.categories if category.name in RETIRED_FLEET_CATEGORIES]
+    fleet_categories = [category for category in g.categories if is_retired_fleet_category(category.name)]
     channels = [
         channel for category in g.categories
         for channel in category.channels
-        if category.name in RETIRED_FLEET_CATEGORIES
+        if is_retired_fleet_category(category.name)
         or (isinstance(channel, discord.TextChannel)
             and channel.name in PORTAL_ARCHIVE_CHANNELS.get(category.name, ()))
     ]
@@ -497,11 +497,19 @@ async def archive_portal_channels(g):
         except discord.HTTPException:
             LOG.exception('Could not archive channel %s', channel.id)
     if fleet_categories:
-        occupied = {getattr(channel, 'category_id', None) for channel in await g.fetch_channels()}
+        try:
+            current_channels = await g.fetch_channels()
+        except discord.HTTPException:
+            LOG.exception('Could not verify which fleet categories are empty')
+            return
+        occupied = {getattr(channel, 'category_id', None) for channel in current_channels}
         for category in fleet_categories:
-            if category.id not in occupied:
+            if category.id in occupied:
+                LOG.warning('Fleet category %s still contains channels; keeping it for the next startup', category.name)
+            else:
                 try:
                     await category.delete(reason='Empty fleet category after consolidation')
+                    LOG.info('Removed empty fleet category %s', category.name)
                 except discord.HTTPException:
                     LOG.exception('Could not remove empty fleet category %s', category.id)
 
