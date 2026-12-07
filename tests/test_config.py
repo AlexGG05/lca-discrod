@@ -1,13 +1,20 @@
 import unittest
-from config import FLEETS, ROLES, CATS, SELF, TICKETS, ACCESS, DRIVERS, EXEC
+from config import FLEETS, ROLES, CATS, SELF, TICKETS, ACCESS, DRIVERS, EXEC, PORTAL_ARCHIVE_CHANNELS, PORTAL_TICKETS
 
 class TestLcaConfig(unittest.TestCase):
     def test_exact_counts(self):
         self.assertEqual(len(ROLES), 32)
         self.assertEqual(len(set(ROLES)), 32)
         self.assertEqual(len(CATS), 14)
-        self.assertEqual(sum(map(len, CATS.values())), 96)
+        self.assertEqual(sum(map(len, CATS.values())), 76)
         self.assertEqual(sum(n.startswith('v:') for group in CATS.values() for n in group), 22)
+    def test_portal_channels_are_retired(self):
+        for category, retired in PORTAL_ARCHIVE_CHANNELS.items():
+            self.assertTrue(retired.isdisjoint(CATS[category]))
+        self.assertIn('🎫・apply-now', CATS['RECRUITMENT'])
+        self.assertIn('🎫・create-ticket', CATS['SUPPORT'])
+        self.assertTrue(set(PORTAL_TICKETS).issubset(TICKETS))
+
     def test_three_active_fleets(self):
         self.assertEqual(FLEETS, ['Truck', 'Escort', 'Bus'])
         for fleet in FLEETS:

@@ -2,7 +2,7 @@
 
 **Driven Beyond Borders** · [Website](https://lcatransport.com) · [Discord](https://discord.gg/gspvFCtzJ7)
 
-Discord-Bot für die endgültig ausgewählten **32 Rollen, 14 Kategorien, 95 Kanäle (73 Text / 22 Voice)** und alle drei aktiven Flotten **Truck / Escort / Bus**.
+Discord-Bot für die endgültig ausgewählten **32 Rollen, 14 aktive Kategorien, 76 Basiskanäle (54 Text / 22 Voice)** und alle drei aktiven Flotten **Truck / Escort / Bus**.
 
 - Idempotenter Discord-Server-Bootstrap: legt fehlende Objekte an; **löscht keine bestehenden Rollen, Kanäle oder Nachrichten**.
 - Rechtevergabe, deutsche und englische Infotexte, Rollen-Selbstauswahl.
@@ -90,3 +90,9 @@ For Arcane projects on the same Docker host, create the private bridge once with
 the network with the alias `lca-portal`. The bot Compose sets
 `FLEET_PORTAL_SYNC_URL=http://lca-portal:3000` for direct sync. Keep the public
 HTTPS URL in `FLEET_PORTAL_URL` and the same `FLEET_BOT_SYNC_SECRET` in both projects.
+
+## Kanäle mit Ersatz im Fahrerportal
+
+Der Bot verschiebt bestehende Kanalduplikate beim Start in `ARCHIVE · PORTAL`, sobald `DRY_RUN=false` gesetzt ist. Das Archiv ist für Leitung und Bot zugänglich. Nachrichtenverläufe bleiben erhalten. Die Archivierung betrifft nur die in `config.py` festgelegten Kanalnamen in ihren ursprünglichen Kategorien.
+
+Neue Fahrerbewerbungen und Partnerschaftsanträge laufen über das Fahrerportal. Der Discord-Kanal `apply-now` verlinkt direkt zur Bewerbung. Bestehende Tickets bleiben für die Bearbeitung erreichbar. Private Support- und Meldetickets, Chat- und Sprachkanäle, Ankündigungen sowie `official-skins` bleiben im Discord.
