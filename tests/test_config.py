@@ -1,13 +1,13 @@
 import unittest
-from config import FLEETS, ROLES, CATS, SELF, TICKETS, ACCESS, DRIVERS, EXEC, PORTAL_ARCHIVE_CHANNELS, PORTAL_TICKETS
+from config import FLEETS, ROLES, CATS, SELF, TICKETS, ACCESS, DRIVERS, EXEC, PORTAL_ARCHIVE_CHANNELS, PORTAL_TICKETS, RETIRED_FLEET_CATEGORIES
 
 class TestLcaConfig(unittest.TestCase):
     def test_exact_counts(self):
         self.assertEqual(len(ROLES), 32)
         self.assertEqual(len(set(ROLES)), 32)
-        self.assertEqual(len(CATS), 14)
-        self.assertEqual(sum(map(len, CATS.values())), 70)
-        self.assertEqual(sum(n.startswith('v:') for group in CATS.values() for n in group), 22)
+        self.assertEqual(len(CATS), 11)
+        self.assertEqual(sum(map(len, CATS.values())), 55)
+        self.assertEqual(sum(n.startswith('v:') for group in CATS.values() for n in group), 15)
     def test_portal_channels_are_retired(self):
         for category, retired in PORTAL_ARCHIVE_CHANNELS.items():
             self.assertTrue(retired.isdisjoint(CATS[category]))
@@ -19,18 +19,21 @@ class TestLcaConfig(unittest.TestCase):
         self.assertEqual(FLEETS, ['Truck', 'Escort', 'Bus'])
         for fleet in FLEETS:
             self.assertIn(fleet + ' Driver', ROLES)
-            self.assertIn(fleet.upper() + ' DIVISION', CATS)
+            self.assertIn(fleet.upper() + ' DIVISION', RETIRED_FLEET_CATEGORIES)
+            self.assertNotIn(fleet.upper() + ' DIVISION', CATS)
             self.assertIn(fleet + ' Fleet Manager', ROLES)
-    def test_fleet_galleries(self):
-        for fleet in FLEETS:
-            self.assertIn('📸・' + fleet.lower() + '-gallery', CATS[fleet.upper() + ' DIVISION'])
+    def test_shared_member_channels(self):
+        channels = CATS['LCA MEMBERS']
+        self.assertIn('📸・member-gallery', channels)
+        self.assertEqual([name for name in channels if name.startswith('v:Drivers Lounge')],
+                         ['v:Drivers Lounge 01', 'v:Drivers Lounge 02', 'v:Drivers Lounge 03'])
     def test_only_selected_roles(self):
         for name in ['Founder','Technical Administrator','Primary Truck','Primary Escort','Primary Bus']:
             self.assertNotIn(name, ROLES)
         self.assertEqual(len(SELF), 8)
     def test_permissions_integrity(self):
-        self.assertEqual(len(ACCESS), len(CATS))
-        for group in ACCESS:
+        self.assertEqual(ACCESS.keys(), CATS.keys())
+        for group in ACCESS.values():
             if group is not None:
                 self.assertTrue(set(group).issubset(set(ROLES)))
         for kind, allowed in TICKETS.items():

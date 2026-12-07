@@ -2,7 +2,7 @@
 
 **Driven Beyond Borders** · [Website](https://lcatransport.com) · [Discord](https://discord.gg/gspvFCtzJ7)
 
-Discord-Bot für die endgültig ausgewählten **32 Rollen, 14 aktive Kategorien, 70 Basiskanäle (48 Text / 22 Voice)** und alle drei aktiven Flotten **Truck / Escort / Bus**.
+Discord-Bot für die endgültig ausgewählten **32 Rollen, 11 aktive Kategorien, 55 Basiskanäle (40 Text / 15 Voice)** und alle drei aktiven Flotten **Truck / Escort / Bus**.
 
 - Idempotenter Discord-Server-Bootstrap: legt fehlende Objekte an; **löscht keine bestehenden Rollen, Kanäle oder Nachrichten**.
 - Rechtevergabe, deutsche und englische Infotexte, Rollen-Selbstauswahl.
@@ -98,3 +98,5 @@ Der Bot verschiebt bestehende Kanalduplikate beim Start in `ARCHIVE · PORTAL`, 
 Neue Fahrerbewerbungen und Partnerschaftsanträge laufen über das Fahrerportal. Der Discord-Kanal `apply-now` verlinkt direkt zur Bewerbung. Bestehende Tickets bleiben für die Bearbeitung erreichbar. Private Support- und Meldetickets, Chat- und Sprachkanäle, Ankündigungen sowie `official-skins` bleiben im Discord.
 
 Wenn die optionale Skin-Verwaltung aktiviert ist, können CEO und COO `/skin` in `executive-chat` verwenden.
+
+Die Kanäle der bisherigen drei Flottenkategorien werden archiviert und die leeren Kategorien entfernt. Unter `LCA MEMBERS` gibt es eine gemeinsame `member-gallery` und die Sprachkanäle `Drivers Lounge 01–03`.

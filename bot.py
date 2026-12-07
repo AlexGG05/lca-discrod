@@ -103,40 +103,32 @@ def overwrites(g, access=None, readonly=False, writers=(), moderators=(), public
     return ov
 
 
-def channel_rights(g, index, name):
+def channel_rights(g, category, name):
     key = name.split('・')[-1]
-    access = ACCESS[index]
+    access = ACCESS[category]
     writers = list(EXEC)
     moderators = list(EXEC)
-    readonly = index in (0, 13) or key in {
+    readonly = category in ("INFORMATION", "SYSTEM & LOGS") or key in {
         'apply-now', 'internal-announcements',
         'official-skins',
         'partner-announcements',
         'support-information', 'create-ticket',
         'staff-announcements', 'select-roles',
     } or key.endswith(('-announcements', '-dispatch', '-information'))
-    if index in (2, 9):
+    if category in ("COMMUNITY", "SUPPORT"):
         moderators.append('Community Manager')
-    if index == 0 and key in ('announcements', 'about-lca'):
+    if category == "INFORMATION" and key in ('announcements', 'about-lca'):
         writers.append('Media Manager')
-    if index == 1:
+    if category == "RECRUITMENT":
         writers.append('Human Resources Manager')
-    if index in (4, 5, 6):
-        f = FLEETS[index - 4]
-        moderators += [f + ' Fleet Manager', f + ' Dispatcher']
-        writers.append(f + ' Fleet Manager')
-        if key.endswith('-dispatch'):
-            writers.append(f + ' Dispatcher')
-        if 'Dispatch Office' in name:
-            access = EXEC + [f + ' Fleet Manager', f + ' Dispatcher']
-    if index == 7:
+    if category == "EVENTS & CONVOYS":
         writers.append('Event Manager')
         moderators.append('Event Manager')
     if key == 'Event Control':
         access = STAFF
-    if index == 11:
+    if category == "HUMAN RESOURCES":
         writers.append('Human Resources Manager')
-    if index == 10:
+    if category == "STAFF AREA":
         moderators += STAFF
     return overwrites(g, access, readonly, writers, moderators)
 
@@ -471,40 +463,59 @@ async def ensure_roles(g):
 
 
 async def archive_portal_channels(g):
+    fleet_categories = [category for category in g.categories if category.name in RETIRED_FLEET_CATEGORIES]
     channels = [
         channel for category in g.categories
-        for channel in category.text_channels
-        if channel.name in PORTAL_ARCHIVE_CHANNELS.get(category.name, ())
+        for channel in category.channels
+        if category.name in RETIRED_FLEET_CATEGORIES
+        or (isinstance(channel, discord.TextChannel)
+            and channel.name in PORTAL_ARCHIVE_CHANNELS.get(category.name, ()))
     ]
     if DRY_RUN:
         for channel in channels:
-            LOG.info("ARCHIVE TEXT %s", channel.name)
+            LOG.info("ARCHIVE CHANNEL %s", channel.name)
         return
-    if not channels:
-        return
-    archive_name = 'ARCHIVE · PORTAL'
     permissions = overwrites(g, EXEC, readonly=True)
-    archive = discord.utils.get(g.categories, name=archive_name)
-    if not archive:
-        archive = await g.create_category(archive_name, overwrites=permissions)
+    archive = None
+    archived_count = 50
+    archive_number = 0
     for channel in channels:
         try:
+            while archived_count >= 50:
+                archive_number += 1
+                suffix = '' if archive_number == 1 else f' {archive_number:02}'
+                archive_name = 'ARCHIVE · PORTAL' + suffix
+                archive = discord.utils.get(g.categories, name=archive_name)
+                if archive is None:
+                    archive = await g.create_category(archive_name, overwrites=permissions)
+                    archived_count = 0
+                else:
+                    archived_count = len(archive.channels)
             await channel.edit(category=archive, overwrites=permissions,
-                               reason='LCA workflow moved to the driver portal; preserve history')
+                               reason='LCA Discord channel consolidation; preserve history')
+            archived_count += 1
         except discord.HTTPException:
-            LOG.exception('Could not archive portal channel %s', channel.id)
+            LOG.exception('Could not archive channel %s', channel.id)
+    if fleet_categories:
+        occupied = {getattr(channel, 'category_id', None) for channel in await g.fetch_channels()}
+        for category in fleet_categories:
+            if category.id not in occupied:
+                try:
+                    await category.delete(reason='Empty fleet category after consolidation')
+                except discord.HTTPException:
+                    LOG.exception('Could not remove empty fleet category %s', category.id)
 
 
 async def ensure_channels(g):
     await archive_portal_channels(g)
-    for i, (name, channels) in enumerate(CATS.items()):
+    for name, channels in CATS.items():
         cat = discord.utils.get(g.categories, name=name)
         LOG.info('%s CATEGORY %s', 'EXISTS' if cat else 'CREATE', name)
         if not DRY_RUN:
             if not cat:
-                cat = await g.create_category(name, overwrites=overwrites(g, ACCESS[i]))
+                cat = await g.create_category(name, overwrites=overwrites(g, ACCESS[name]))
             elif APPLY_EXISTING:
-                await cat.edit(overwrites=overwrites(g, ACCESS[i]))
+                await cat.edit(overwrites=overwrites(g, ACCESS[name]))
         for raw in channels:
             voice = raw.startswith('v:')
             label = '🔊 ' + raw[2:] if voice else raw
@@ -512,7 +523,12 @@ async def ensure_channels(g):
             LOG.info('%s %s %s', 'EXISTS' if c else 'CREATE', 'VOICE' if voice else 'TEXT', label)
             if DRY_RUN:
                 continue
-            permissions = channel_rights(g, i, label)
+            permissions = channel_rights(g, name, label)
+            if not c and name == 'LCA MEMBERS' and raw == 'v:Drivers Lounge 01':
+                previous = discord.utils.get(cat.voice_channels, name='🔊 Drivers Lounge')
+                if previous:
+                    await previous.edit(name=label, overwrites=permissions)
+                    continue
             if not c:
                 make = g.create_voice_channel if voice else g.create_text_channel
                 await make(label, category=cat, overwrites=permissions)
