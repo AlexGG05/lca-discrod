@@ -498,13 +498,15 @@ async def archive_portal_channels(g):
             LOG.exception('Could not archive channel %s', channel.id)
     if fleet_categories:
         try:
-            current_channels = await g.fetch_channels()
+            # Discord can return channel types this discord.py version cannot decode.
+            # The raw response keeps their parent IDs in the occupancy check.
+            current_channels = await bot.http.get_all_guild_channels(g.id)
         except discord.HTTPException:
             LOG.exception('Could not verify which fleet categories are empty')
             return
-        occupied = {getattr(channel, 'category_id', None) for channel in current_channels}
+        occupied = {str(channel.get('parent_id')) for channel in current_channels}
         for category in fleet_categories:
-            if category.id in occupied:
+            if str(category.id) in occupied:
                 LOG.warning('Fleet category %s still contains channels; keeping it for the next startup', category.name)
             else:
                 try:
@@ -652,13 +654,21 @@ async def publish_panels(g):
 
 async def sync_template(g):
     try:
-        templates = await g.templates()
-        existing = next((t for t in templates if t.name == 'LCA Transport Group'), None)
-        template = await existing.sync() if existing else await g.create_template(
-            name='LCA Transport Group', description='Driven Beyond Borders')
-        LOG.info('Native Discord template: %s', template.url)
-        return template.url
-    except (discord.HTTPException, discord.Forbidden) as exc:
+        # Only the code is needed. Avoid deserializing the template guild, whose
+        # roles can have a null colors field in Discord's response.
+        templates = await bot.http.guild_templates(g.id)
+        name = 'LCA Transport Group'
+        existing = next((template for template in templates if template['name'] == name), None)
+        if existing:
+            template = await bot.http.sync_template(g.id, existing['code'])
+        else:
+            template = await bot.http.create_template(g.id, {
+                'name': name, 'description': 'Driven Beyond Borders',
+            })
+        url = f"https://discord.new/{template['code']}"
+        LOG.info('Native Discord template: %s', url)
+        return url
+    except discord.HTTPException as exc:
         LOG.warning('Template not available: %s', exc)
         return None
 
