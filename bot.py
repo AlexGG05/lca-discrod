@@ -25,7 +25,7 @@ FLEET_BOT_SYNC_SECRET = os.getenv('FLEET_BOT_SYNC_SECRET', '')
 FLEET_PORTAL_SYNC_URL = os.getenv('FLEET_PORTAL_SYNC_URL', '').rstrip('/')
 APPLY_EXISTING = os.getenv('APPLY_EXISTING', 'false').lower() in ('true', '1', 'yes')
 SKIN_SUBSCRIPTIONS_ENABLED = False
-SKIN_CHANNEL = '📋・skin-subscriptions'
+SKIN_CHANNEL = '💬・executive-chat'
 DATA = Path(os.getenv('DATA_DIR', '/data'))
 DATA.mkdir(parents=True, exist_ok=True)
 DB = sqlite3.connect(DATA / 'lca.sqlite', isolation_level=None)
@@ -103,40 +103,32 @@ def overwrites(g, access=None, readonly=False, writers=(), moderators=(), public
     return ov
 
 
-def channel_rights(g, index, name):
+def channel_rights(g, category, name):
     key = name.split('・')[-1]
-    access = ACCESS[index]
+    access = ACCESS[category]
     writers = list(EXEC)
     moderators = list(EXEC)
-    readonly = index in (0, 13) or key in {
+    readonly = category in ("INFORMATION", "SYSTEM & LOGS") or key in {
         'apply-now', 'internal-announcements',
-        'driver-information', 'official-skins',
+        'official-skins',
         'partner-announcements',
         'support-information', 'create-ticket',
         'staff-announcements', 'select-roles',
     } or key.endswith(('-announcements', '-dispatch', '-information'))
-    if index in (2, 9):
+    if category in ("COMMUNITY", "SUPPORT"):
         moderators.append('Community Manager')
-    if index == 0 and key in ('announcements', 'about-lca'):
+    if category == "INFORMATION" and key in ('announcements', 'about-lca'):
         writers.append('Media Manager')
-    if index == 1:
+    if category == "RECRUITMENT":
         writers.append('Human Resources Manager')
-    if index in (4, 5, 6):
-        f = FLEETS[index - 4]
-        moderators += [f + ' Fleet Manager', f + ' Dispatcher']
-        writers.append(f + ' Fleet Manager')
-        if key.endswith('-dispatch'):
-            writers.append(f + ' Dispatcher')
-        if 'Dispatch Office' in name:
-            access = EXEC + [f + ' Fleet Manager', f + ' Dispatcher']
-    if index == 7:
+    if category == "EVENTS & CONVOYS":
         writers.append('Event Manager')
         moderators.append('Event Manager')
     if key == 'Event Control':
         access = STAFF
-    if index == 11:
+    if category == "HUMAN RESOURCES":
         writers.append('Human Resources Manager')
-    if index == 10:
+    if category == "STAFF AREA":
         moderators += STAFF
     return overwrites(g, access, readonly, writers, moderators)
 
@@ -166,11 +158,15 @@ MESSAGES = {
     'rules': '🇩🇪 Respektvoller Umgang, realistisches Fahren, Plattformregeln beachten. Kein Racing, keine absichtlichen Kollisionen, keine Belästigung. Interne Informationen vertraulich halten.\n🇬🇧 Be respectful, drive realistically, follow platform rules. No racing, deliberate collisions or harassment. Keep internal information confidential.',
     'about-lca': '🇩🇪 Internationale virtuelle Spedition mit LKW-, Begleit- und Busflotte.\n🇬🇧 International virtual transport company with Truck, Escort and Bus fleets.\n**Driven Beyond Borders**',
     'company-structure': 'CEO → COO → Group Management / Fleet Managers → Dispatchers → Drivers.\nAll divisions belong to LCA Transport Group.',
-    'official-links': '**Official Links / Offizielle Links**\n🌐 Website: https://lcatransport.com\n💬 Discord: https://discord.gg/yp2PFABAzh\n🚛 TruckersMP: https://truckersmp.com/vtc/89370\n🚛 HaulMP: https://vtc.haulmp.com/lca',
+
     'select-roles': '🇩🇪 Wähle deine Sprachen, Plattformen und Benachrichtigungen.\n🇬🇧 Choose your languages, platforms and notifications.',
     'apply-now': '🇩🇪 [Im Fahrerportal bewerben](https://lcatransport.com/bewerben?lang=de)\n'
                  '🇬🇧 [Apply in the driver portal](https://lcatransport.com/bewerben?lang=en)',
-    'driver-information': (
+    'official-links': (
+        '**Official Links / Offizielle Links**\n🌐 Website: https://lcatransport.com\n'
+        '💬 Discord: https://discord.gg/yp2PFABAzh\n🚛 TruckersMP: https://truckersmp.com/vtc/89370\n'
+        '🚛 HaulMP: https://vtc.haulmp.com/lca\n\n'
+
         '🇩🇪 [Fahrerportal](https://lcatransport.com/fahrerportal?lang=de) · Fahrtenbuch, ETS2-Client, Dispo, Abwesenheit und Feedback.\n'
         '🇬🇧 [Driver portal](https://lcatransport.com/fahrerportal?lang=en) · Trip log, ETS2 client, dispatch, absences and feedback.\n'
         '📅 [Termine / Events](https://lcatransport.com/fahrerportal?area=events) · '
@@ -467,40 +463,67 @@ async def ensure_roles(g):
 
 
 async def archive_portal_channels(g):
+    fleet_categories = [category for category in g.categories if is_retired_fleet_category(category.name)]
     channels = [
         channel for category in g.categories
-        for channel in category.text_channels
-        if channel.name in PORTAL_ARCHIVE_CHANNELS.get(category.name, ())
+        for channel in category.channels
+        if is_retired_fleet_category(category.name)
+        or (isinstance(channel, discord.TextChannel)
+            and channel.name in PORTAL_ARCHIVE_CHANNELS.get(category.name, ()))
     ]
     if DRY_RUN:
         for channel in channels:
-            LOG.info("ARCHIVE TEXT %s", channel.name)
+            LOG.info("ARCHIVE CHANNEL %s", channel.name)
         return
-    if not channels:
-        return
-    archive_name = 'ARCHIVE · PORTAL'
     permissions = overwrites(g, EXEC, readonly=True)
-    archive = discord.utils.get(g.categories, name=archive_name)
-    if not archive:
-        archive = await g.create_category(archive_name, overwrites=permissions)
+    archive = None
+    archived_count = 50
+    archive_number = 0
     for channel in channels:
         try:
+            while archived_count >= 50:
+                archive_number += 1
+                suffix = '' if archive_number == 1 else f' {archive_number:02}'
+                archive_name = 'ARCHIVE · PORTAL' + suffix
+                archive = discord.utils.get(g.categories, name=archive_name)
+                if archive is None:
+                    archive = await g.create_category(archive_name, overwrites=permissions)
+                    archived_count = 0
+                else:
+                    archived_count = len(archive.channels)
             await channel.edit(category=archive, overwrites=permissions,
-                               reason='LCA workflow moved to the driver portal; preserve history')
+                               reason='LCA Discord channel consolidation; preserve history')
+            archived_count += 1
         except discord.HTTPException:
-            LOG.exception('Could not archive portal channel %s', channel.id)
+            LOG.exception('Could not archive channel %s', channel.id)
+    if fleet_categories:
+        try:
+            current_channels = await g.fetch_channels()
+        except discord.HTTPException:
+            LOG.exception('Could not verify which fleet categories are empty')
+            return
+        occupied = {getattr(channel, 'category_id', None) for channel in current_channels}
+        for category in fleet_categories:
+            if category.id in occupied:
+                LOG.warning('Fleet category %s still contains channels; keeping it for the next startup', category.name)
+            else:
+                try:
+                    await category.delete(reason='Empty fleet category after consolidation')
+                    LOG.info('Removed empty fleet category %s', category.name)
+                except discord.HTTPException:
+                    LOG.exception('Could not remove empty fleet category %s', category.id)
 
 
 async def ensure_channels(g):
     await archive_portal_channels(g)
-    for i, (name, channels) in enumerate(CATS.items()):
+    for name, channels in CATS.items():
         cat = discord.utils.get(g.categories, name=name)
         LOG.info('%s CATEGORY %s', 'EXISTS' if cat else 'CREATE', name)
         if not DRY_RUN:
             if not cat:
-                cat = await g.create_category(name, overwrites=overwrites(g, ACCESS[i]))
+                cat = await g.create_category(name, overwrites=overwrites(g, ACCESS[name]))
             elif APPLY_EXISTING:
-                await cat.edit(overwrites=overwrites(g, ACCESS[i]))
+                await cat.edit(overwrites=overwrites(g, ACCESS[name]))
         for raw in channels:
             voice = raw.startswith('v:')
             label = '🔊 ' + raw[2:] if voice else raw
@@ -508,31 +531,18 @@ async def ensure_channels(g):
             LOG.info('%s %s %s', 'EXISTS' if c else 'CREATE', 'VOICE' if voice else 'TEXT', label)
             if DRY_RUN:
                 continue
-            permissions = channel_rights(g, i, label)
+            permissions = channel_rights(g, name, label)
+            if not c and name == 'LCA MEMBERS' and raw == 'v:Drivers Lounge 01':
+                previous = discord.utils.get(cat.voice_channels, name='🔊 Drivers Lounge')
+                if previous:
+                    await previous.edit(name=label, overwrites=permissions)
+                    continue
             if not c:
                 make = g.create_voice_channel if voice else g.create_text_channel
                 await make(label, category=cat, overwrites=permissions)
             elif APPLY_EXISTING:
                 await c.edit(overwrites=permissions)
 
-    cat = discord.utils.get(g.categories, name='EXECUTIVE OFFICE')
-    if not DRY_RUN and cat:
-        existing = discord.utils.get(cat.text_channels, name=SKIN_CHANNEL)
-        permissions = overwrites(g, EXEC)
-        if SKIN_SUBSCRIPTIONS_ENABLED:
-            if not existing:
-                await g.create_text_channel(SKIN_CHANNEL, category=cat, overwrites=permissions)
-            elif existing.overwrites != permissions:
-                await existing.edit(overwrites=permissions)
-        elif existing:
-            # Keep channel history while denying access to non-administrators.
-            archived = {g.default_role: discord.PermissionOverwrite(view_channel=False, send_messages=False)}
-            if g.me:
-                archived[g.me] = permissions[g.me]
-            if existing.overwrites != archived:
-                await existing.edit(overwrites=archived, reason='Skin subscriptions disabled')
-
-    # Additional read-only staff reference, separate from the original 95-channel baseline.
     cat = discord.utils.get(g.categories, name='STAFF AREA')
     name = '🤖・command-reference'
     existing = discord.utils.get(cat.channels, name=name) if cat else None
@@ -546,9 +556,6 @@ async def ensure_channels(g):
 
 MESSAGES['command-reference'] = "**🛠️ LCA Bot – Command Reference / Befehlsübersicht**\n\n`/trial member fleet` — 7 Tage Probezeit starten / Start 7-day trial (CEO, COO, HR)\n`/promote member` — Nach 7 Tagen aufnehmen / Approve after 7 days (CEO, COO, HR, responsible Fleet Manager)\n`/fleet member fleet` — Hauptflotte wechseln / Change primary fleet (CEO, COO, HR)\n`/absence on_leave` — Abwesenheit setzen / Toggle leave (LCA Member)\n`/close` — Ticket schließen / Close ticket (ticket owner or assigned staff)\n`/template` — Servervorlage aktualisieren / Sync server template (CEO, COO)\n\n**Flotten / Fleets:** Truck, Escort, Bus.\nBefehle im jeweiligen passenden Kanal ausführen / Run commands in the appropriate channel."
 
-
-if SKIN_SUBSCRIPTIONS_ENABLED:
-    MESSAGES['skin-subscriptions'] = '**HaulMP Skin-Slots**\n`/skin add` – Slot erfassen / Record slot\n`/skin list` – Übersicht / Overview\n`/skin renew` – Verlängerung / Renewal\n`/skin cancel` – Beenden / End slot'
 
 
 OFFICIAL_MESSAGES = {
@@ -628,7 +635,7 @@ async def publish_panels(g):
                 if existing.author.id == bot.user.id:
                     if key == 'apply-now' and (existing.content != text or existing.components):
                         await existing.edit(content=text, view=None)
-                    elif key in ('welcome', 'official-links', 'command-reference', 'driver-information') and existing.content != text:
+                    elif key in ('welcome', 'official-links', 'command-reference') and existing.content != text:
                         await existing.edit(content=text)
                     elif key == 'create-ticket':
                         existing_options = [option.label for row in existing.components
@@ -789,7 +796,7 @@ class SkinGroup(app_commands.Group):
         if (DRY_RUN or not interaction.guild or not is_staff(interaction.user, EXEC)
                 or not interaction.channel or interaction.channel.name != SKIN_CHANNEL
                 or not interaction.channel.category or interaction.channel.category.name != 'EXECUTIVE OFFICE'):
-            await interaction.response.send_message('Nur CEO/COO im Skin-Verwaltungskanal / Executive channel only', ephemeral=True)
+            await interaction.response.send_message('Nur CEO/COO in #executive-chat / CEO or COO in #executive-chat only', ephemeral=True)
             return False
         return True
 

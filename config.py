@@ -1,3 +1,5 @@
+import re
+
 FLEETS = ['Truck', 'Escort', 'Bus']
 EXEC = ['Chief Executive Officer', 'Chief Operating Officer']
 GROUP = ['Human Resources Manager', 'Community Manager', 'Event Manager', 'Media Manager']
@@ -22,10 +24,7 @@ CATS = {
 'INFORMATION': '👋・welcome|📜・rules|📢・announcements|🏢・about-lca|📊・company-structure|🔗・official-links|🤝・partners|🎭・select-roles',
 'RECRUITMENT': '📋・requirements|📝・how-to-apply|🎫・apply-now|❓・questions',
 'COMMUNITY': '💬・general-de|💬・general-en|👋・introductions|📸・screenshots|🎬・clips-and-videos|💭・off-topic|💡・suggestions|v:Community Lounge 01|v:Community Lounge 02|v:AFK',
-'LCA MEMBERS': '📢・internal-announcements|💬・member-chat|📋・driver-information|📅・absence-notice|🎨・official-skins|📥・downloads-and-tools|💡・member-feedback|v:Drivers Lounge',
-'TRUCK DIVISION': '📢・truck-announcements|💬・truck-chat|📅・truck-dispatch|📋・truck-information|📸・truck-gallery|v:Truck Convoy 01|v:Truck Convoy 02|v:Truck Dispatch Office',
-'ESCORT DIVISION': '📢・escort-announcements|💬・escort-chat|📅・escort-dispatch|🚨・escort-requests|📋・escort-information|📸・escort-gallery|v:Escort Operations 01|v:Escort Operations 02|v:Escort Dispatch Office',
-'BUS DIVISION': '📢・bus-announcements|💬・bus-chat|📅・bus-dispatch|📋・bus-information|📸・bus-gallery|v:Bus Operations 01|v:Bus Operations 02|v:Bus Dispatch Office',
+'LCA MEMBERS': '📢・internal-announcements|💬・member-chat|📋・driver-information|📅・absence-notice|🎨・official-skins|📥・downloads-and-tools|💡・member-feedback|📸・member-gallery|v:Drivers Lounge 01|v:Drivers Lounge 02|v:Drivers Lounge 03',
 'EVENTS & CONVOYS': '📅・upcoming-events|📝・convoy-registration|📋・convoy-information|💬・event-chat|📸・event-gallery|v:Event Briefing|v:Convoy 01|v:Convoy 02|v:Event Control',
 'PARTNERSHIPS': '📢・partner-announcements|💬・partner-chat|📅・joint-events|🎫・partnership-request|v:Partner Meeting',
 'SUPPORT': 'ℹ️・support-information|🎫・create-ticket|v:Support Waiting Room',
@@ -34,20 +33,29 @@ CATS = {
 'EXECUTIVE OFFICE': '💬・executive-chat|📊・strategic-planning|🤝・partnership-negotiations|📋・management-decisions|v:Executive Meeting',
 'SYSTEM & LOGS': '📋・audit-logs|🛡️・moderation-logs|👥・member-logs|🎫・ticket-logs|🤖・bot-commands|🟢・system-status'
 }
+RETIRED_FLEET_CATEGORIES = {fleet.upper() + ' DIVISION' for fleet in FLEETS}
+
+
+def is_retired_fleet_category(name):
+    words = ' '.join(re.findall(r'[A-Z]+', name.upper()))
+    if words.endswith(' DIVISON'):
+        words = words.removesuffix(' DIVISON') + ' DIVISION'
+    return words in RETIRED_FLEET_CATEGORIES
+
+
 # These channels have a replacement in the portal. Match category and exact
 # channel name so custom channels elsewhere on the server are untouched.
 PORTAL_ARCHIVE_CHANNELS = {
     'RECRUITMENT': {'📋・requirements', '📝・how-to-apply'},
-    'LCA MEMBERS': {'📅・absence-notice', '📥・downloads-and-tools', '💡・member-feedback'},
-    'TRUCK DIVISION': {'📅・truck-dispatch'},
-    'ESCORT DIVISION': {'📅・escort-dispatch', '🚨・escort-requests'},
-    'BUS DIVISION': {'📅・bus-dispatch'},
+    'COMMUNITY': {'💡・suggestions'},
+    'LCA MEMBERS': {'📋・driver-information', '📅・absence-notice', '📥・downloads-and-tools', '💡・member-feedback'},
     'EVENTS & CONVOYS': {
         '📅・upcoming-events', '📝・convoy-registration', '📋・convoy-information',
         '📸・event-gallery', '🚛・lca-convoy-server',
     },
     'PARTNERSHIPS': {'📅・joint-events', '🎫・partnership-request'},
-    'STAFF AREA': {'📅・event-planning'},
+    'STAFF AREA': {'📅・event-planning', '📋・fleet-coordination', '📋・fleet-cordination'},
+    'EXECUTIVE OFFICE': {'📋・skin-subscriptions'},
     'HUMAN RESOURCES': {'📥・applications', '🆕・trial-drivers', '👥・member-management', '⬆️・promotions'},
 }
 PORTAL_TICKETS = {
@@ -59,8 +67,19 @@ CATS = {name: [channel for channel in channels.split('|')
                if channel not in PORTAL_ARCHIVE_CHANNELS.get(name, ())]
         for name, channels in CATS.items()}
 # None = public. Non-public members have explicit role allows.
-ACCESS = [None, None, COMM, ACTIVE, ACTIVE, ACTIVE, ACTIVE, COMM,
-          ['VTC Partner'] + EXEC, None, STAFF, HR, EXEC, EXEC]
+ACCESS = {
+    'INFORMATION': None,
+    'RECRUITMENT': None,
+    'COMMUNITY': COMM,
+    'LCA MEMBERS': ACTIVE,
+    'EVENTS & CONVOYS': COMM,
+    'PARTNERSHIPS': ['VTC Partner'] + EXEC,
+    'SUPPORT': None,
+    'STAFF AREA': STAFF,
+    'HUMAN RESOURCES': HR,
+    'EXECUTIVE OFFICE': EXEC,
+    'SYSTEM & LOGS': EXEC,
+}
 TICKETS = {
     'Driver Application': HR,
     'Partnership Request': EXEC,
@@ -72,5 +91,5 @@ TICKETS = {
     'Fleet Transfer': HR,
 }
 assert len(ROLES) == len(set(ROLES)) == 32
-assert len(CATS) == 14
-assert sum(len(c) for c in CATS.values()) == 76
+assert CATS.keys() == ACCESS.keys()
+assert sum(len(c) for c in CATS.values()) == 55
