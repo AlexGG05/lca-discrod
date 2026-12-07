@@ -2,7 +2,7 @@
 
 **Driven Beyond Borders** · [Website](https://lcatransport.com) · [Discord](https://discord.gg/gspvFCtzJ7)
 
-Discord-Bot für die endgültig ausgewählten **32 Rollen, 14 Kategorien, 95 Kanäle (73 Text / 22 Voice)** und alle drei aktiven Flotten **Truck / Escort / Bus**.
+Discord-Bot für die endgültig ausgewählten **32 Rollen, 14 aktive Kategorien, 76 Basiskanäle (54 Text / 22 Voice)** und alle drei aktiven Flotten **Truck / Escort / Bus**.
 
 - Idempotenter Discord-Server-Bootstrap: legt fehlende Objekte an; **löscht keine bestehenden Rollen, Kanäle oder Nachrichten**.
 - Rechtevergabe, deutsche und englische Infotexte, Rollen-Selbstauswahl.
@@ -28,11 +28,18 @@ Der Compose-Stack enthält `nickfedor/watchtower`, den weiterhin gepflegten Fork
 
 **Sicherheit:** Das Mounten von `/var/run/docker.sock` gibt dem Update-Container weitreichenden Zugriff auf den Docker-Host. Wenn du das vermeiden möchtest, entferne den Dienst `lca-updater` aus Compose und aktiviere die Container-Update-Funktion in Arcane.
 
+## Einstieg auf Discord
+
+Im Welcome-Kanal führt die zweisprachige Anleitung zum
+[Fahrerportal](https://lcatransport.com/fahrerportal). Mitglieder bestätigen
+ihre E-Mail-Adresse und verknüpfen dann im Portal ihr Discord-Konto. Beim
+nächsten Abgleich erhält das Discord-Konto die Rolle **Community Member**,
+und der Bot entfernt anschließend die Einstiegsrolle **Guest**.
+
 ## Slash-Befehle
 
 | Kommando | Funktion |
 |---|---|
-| `/verify` | Servermitglied verifizieren |
 | `/trial @user Truck/ Escort/ Bus` | Probezeit starten (HR) |
 | `/promote @user` | Nach mindestens 7 Tagen manuell freigeben (HR/Flottenleitung) |
 | `/fleet @user Truck/ Escort/ Bus` | Hauptflotte wechseln (HR) |
@@ -77,3 +84,15 @@ Die Rolle des Bots muss über den Zielrollen liegen und Rollen verwalten dürfen
 Bei einer Entfernung im Portal entfernt der Bot nur Rollen, die er für diese
 Verknüpfung selbst vergeben hat. Bereits separat erteilte Discord-Rollen bleiben
 bestehen. Bei einem Fehler beim Portalabruf führt der Bot keine Änderungen aus.
+
+For Arcane projects on the same Docker host, create the private bridge once with
+`docker network create --internal lca-fleet-sync`. The website Compose must join
+the network with the alias `lca-portal`. The bot Compose sets
+`FLEET_PORTAL_SYNC_URL=http://lca-portal:3000` for direct sync. Keep the public
+HTTPS URL in `FLEET_PORTAL_URL` and the same `FLEET_BOT_SYNC_SECRET` in both projects.
+
+## Kanäle mit Ersatz im Fahrerportal
+
+Der Bot verschiebt bestehende Kanalduplikate beim Start in `ARCHIVE · PORTAL`, sobald `DRY_RUN=false` gesetzt ist. Das Archiv ist für Leitung und Bot zugänglich. Nachrichtenverläufe bleiben erhalten. Die Archivierung betrifft nur die in `config.py` festgelegten Kanalnamen in ihren ursprünglichen Kategorien.
+
+Neue Fahrerbewerbungen und Partnerschaftsanträge laufen über das Fahrerportal. Der Discord-Kanal `apply-now` verlinkt direkt zur Bewerbung. Bestehende Tickets bleiben für die Bearbeitung erreichbar. Private Support- und Meldetickets, Chat- und Sprachkanäle, Ankündigungen sowie `official-skins` bleiben im Discord.

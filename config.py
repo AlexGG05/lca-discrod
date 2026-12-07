@@ -34,7 +34,30 @@ CATS = {
 'EXECUTIVE OFFICE': '💬・executive-chat|📊・strategic-planning|🤝・partnership-negotiations|📋・management-decisions|v:Executive Meeting',
 'SYSTEM & LOGS': '📋・audit-logs|🛡️・moderation-logs|👥・member-logs|🎫・ticket-logs|🤖・bot-commands|🟢・system-status'
 }
-CATS = {name: channels.split('|') for name, channels in CATS.items()}
+# These channels have a replacement in the portal. Match category and exact
+# channel name so custom channels elsewhere on the server are untouched.
+PORTAL_ARCHIVE_CHANNELS = {
+    'RECRUITMENT': {'📋・requirements', '📝・how-to-apply'},
+    'LCA MEMBERS': {'📅・absence-notice', '📥・downloads-and-tools', '💡・member-feedback'},
+    'TRUCK DIVISION': {'📅・truck-dispatch'},
+    'ESCORT DIVISION': {'📅・escort-dispatch', '🚨・escort-requests'},
+    'BUS DIVISION': {'📅・bus-dispatch'},
+    'EVENTS & CONVOYS': {
+        '📅・upcoming-events', '📝・convoy-registration', '📋・convoy-information',
+        '📸・event-gallery', '🚛・lca-convoy-server',
+    },
+    'PARTNERSHIPS': {'📅・joint-events', '🎫・partnership-request'},
+    'STAFF AREA': {'📅・event-planning'},
+    'HUMAN RESOURCES': {'📥・applications', '🆕・trial-drivers', '👥・member-management', '⬆️・promotions'},
+}
+PORTAL_TICKETS = {
+    'Driver Application': 'https://lcatransport.com/bewerben',
+    'Partnership Request': 'https://lcatransport.com/fahrerportal?area=cooperation',
+}
+
+CATS = {name: [channel for channel in channels.split('|')
+               if channel not in PORTAL_ARCHIVE_CHANNELS.get(name, ())]
+        for name, channels in CATS.items()}
 # None = public. Non-public members have explicit role allows.
 ACCESS = [None, None, COMM, ACTIVE, ACTIVE, ACTIVE, ACTIVE, COMM,
           ['VTC Partner'] + EXEC, None, STAFF, HR, EXEC, EXEC]
@@ -50,4 +73,4 @@ TICKETS = {
 }
 assert len(ROLES) == len(set(ROLES)) == 32
 assert len(CATS) == 14
-assert sum(len(c) for c in CATS.values()) == 96
+assert sum(len(c) for c in CATS.values()) == 76

@@ -14,7 +14,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 from config import *
-from portal_sync import apply_member_roles, fetch_roles, role_catalogue
+from portal_sync import PortalHTTPError, apply_member_roles, fetch_roles, remove_account_roles, role_catalogue
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
 LOG = logging.getLogger('lca')
@@ -22,6 +22,7 @@ GUILD_ID = int(os.environ['GUILD_ID'])
 DRY_RUN = os.getenv('DRY_RUN', 'true').lower() in ('true', '1', 'yes')
 FLEET_PORTAL_URL = os.getenv('FLEET_PORTAL_URL', '').rstrip('/')
 FLEET_BOT_SYNC_SECRET = os.getenv('FLEET_BOT_SYNC_SECRET', '')
+FLEET_PORTAL_SYNC_URL = os.getenv('FLEET_PORTAL_SYNC_URL', '').rstrip('/')
 APPLY_EXISTING = os.getenv('APPLY_EXISTING', 'false').lower() in ('true', '1', 'yes')
 SKIN_SUBSCRIPTIONS_ENABLED = False
 SKIN_CHANNEL = '📋・skin-subscriptions'
@@ -108,11 +109,11 @@ def channel_rights(g, index, name):
     writers = list(EXEC)
     moderators = list(EXEC)
     readonly = index in (0, 13) or key in {
-        'requirements', 'how-to-apply', 'apply-now', 'internal-announcements',
-        'driver-information', 'official-skins', 'downloads-and-tools',
-        'upcoming-events', 'convoy-information', 'partner-announcements',
-        'partnership-request', 'support-information', 'create-ticket',
-        'staff-announcements', 'select-roles', 'lca-convoy-server',
+        'apply-now', 'internal-announcements',
+        'driver-information', 'official-skins',
+        'partner-announcements',
+        'support-information', 'create-ticket',
+        'staff-announcements', 'select-roles',
     } or key.endswith(('-announcements', '-dispatch', '-information'))
     if index in (2, 9):
         moderators.append('Community Manager')
@@ -131,12 +132,8 @@ def channel_rights(g, index, name):
     if index == 7:
         writers.append('Event Manager')
         moderators.append('Event Manager')
-    if key == 'lca-convoy-server':
-        access = ACTIVE + ['LCA Veteran', 'On Leave']
     if key == 'Event Control':
         access = STAFF
-    if key == 'partnership-request':
-        access = None
     if index == 11:
         writers.append('Human Resources Manager')
     if index == 10:
@@ -154,17 +151,34 @@ async def audit(g, key, message):
 
 
 MESSAGES = {
-    'welcome': '🇩🇪 Willkommen bei **LCA Transport Group**! Lerne die Regeln kennen und verifiziere dich mit /verify.\n🇬🇧 Welcome to **LCA Transport Group**! Read the rules and verify with /verify.\n**Driven Beyond Borders** 🚛 🚨 🚌',
+    'welcome': (
+        '🇩🇪 **Willkommen bei LCA Transport Group!**\n'
+        '1. Öffne das [Fahrerportal](https://lcatransport.com/fahrerportal?lang=de) und erstelle ein Konto oder melde dich an.\n'
+        '2. Bestätige bei der Registrierung deine E-Mail-Adresse über den Link in deinem Postfach und lege dein Passwort fest.\n'
+        '3. Melde dich im Portal an und wähle unter **Mein Konto** oder **Mein Profil** im Bereich **Discord** die Option **Discord verknüpfen**. Verwende das Discord-Konto, mit dem du auf diesem Server bist.\n'
+        '4. Bestätige gegebenenfalls die Discord-Serverregeln. Der Bot vergibt **Community Member** beim nächsten Abgleich automatisch. Weitere Portalränge werden ebenfalls mit Discord abgeglichen.\n\n'
+        '🇬🇧 **Welcome to LCA Transport Group!**\n'
+        '1. Open the [driver portal](https://lcatransport.com/fahrerportal?lang=en) to create an account or sign in.\n'
+        '2. If you registered, confirm your email using the link in your inbox and set your password.\n'
+        '3. Sign in and choose **Link Discord** in the **Discord** section under **My account** or **My profile**. Use the Discord account you joined this server with.\n'
+        '4. Accept the Discord server rules if prompted. The bot assigns **Community Member** on the next sync. Other portal ranks sync to Discord as well.'
+    ),
     'rules': '🇩🇪 Respektvoller Umgang, realistisches Fahren, Plattformregeln beachten. Kein Racing, keine absichtlichen Kollisionen, keine Belästigung. Interne Informationen vertraulich halten.\n🇬🇧 Be respectful, drive realistically, follow platform rules. No racing, deliberate collisions or harassment. Keep internal information confidential.',
     'about-lca': '🇩🇪 Internationale virtuelle Spedition mit LKW-, Begleit- und Busflotte.\n🇬🇧 International virtual transport company with Truck, Escort and Bus fleets.\n**Driven Beyond Borders**',
     'company-structure': 'CEO → COO → Group Management / Fleet Managers → Dispatchers → Drivers.\nAll divisions belong to LCA Transport Group.',
     'official-links': '**Official Links / Offizielle Links**\n🌐 Website: https://lcatransport.com\n💬 Discord: https://discord.gg/yp2PFABAzh\n🚛 TruckersMP: https://truckersmp.com/vtc/89370\n🚛 HaulMP: https://vtc.haulmp.com/lca',
-    'requirements': '🇩🇪 Freundliches Auftreten, Teamfähigkeit, Plattformregeln und sieben Tage Probezeit.\n🇬🇧 Respect, teamwork, platform rules and a seven-day trial.',
-    'how-to-apply': '🇩🇪 Bewerbungsticket öffnen und dort das Formular ausfüllen.\n🇬🇧 Open an application ticket and fill in the form there.',
     'select-roles': '🇩🇪 Wähle deine Sprachen, Plattformen und Benachrichtigungen.\n🇬🇧 Choose your languages, platforms and notifications.',
-    'apply-now': '🇩🇪 Bewerben / 🇬🇧 Apply using the menu below.',
+    'apply-now': '🇩🇪 [Im Fahrerportal bewerben](https://lcatransport.com/bewerben?lang=de)\n'
+                 '🇬🇧 [Apply in the driver portal](https://lcatransport.com/bewerben?lang=en)',
+    'driver-information': (
+        '🇩🇪 [Fahrerportal](https://lcatransport.com/fahrerportal?lang=de) · Fahrtenbuch, ETS2-Client, Dispo, Abwesenheit und Feedback.\n'
+        '🇬🇧 [Driver portal](https://lcatransport.com/fahrerportal?lang=en) · Trip log, ETS2 client, dispatch, absences and feedback.\n'
+        '📅 [Termine / Events](https://lcatransport.com/fahrerportal?area=events) · '
+        '🎨 [Modbibliothek / Mod library](https://lcatransport.com/fahrerportal?area=mods) · '
+        '🛣️ [Mitfahrbörse / Ride board](https://lcatransport.com/fahrerportal?area=rides) · '
+        '🤝 [Partnerportal / Partner portal](https://lcatransport.com/fahrerportal?area=cooperation)'
+    ),
     'create-ticket': '🇩🇪 Support-Ticket öffnen / 🇬🇧 Open a support ticket.',
-    'partnership-request': '🇩🇪 Partnerschaft anfragen / 🇬🇧 Request a partnership.',
 }
 
 
@@ -384,7 +398,7 @@ class TicketPanel(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
         select = discord.ui.Select(custom_id='lca:ticket:v1', placeholder='Ticket auswählen / Choose ticket',
-                                   options=[discord.SelectOption(label=s) for s in TICKETS])
+                                   options=[discord.SelectOption(label=s) for s in TICKETS if s not in PORTAL_TICKETS])
         select.callback = self.open_ticket
         self.add_item(select)
 
@@ -393,6 +407,12 @@ class TicketPanel(discord.ui.View):
             return await interaction.response.send_message('Dry-run active', ephemeral=True)
         await interaction.response.defer(ephemeral=True)
         kind = interaction.data['values'][0]
+        if kind in PORTAL_TICKETS:
+            link = PORTAL_TICKETS[kind]
+            return await interaction.followup.send(
+                f'🇩🇪 Stelle den Antrag im Fahrerportal. / 🇬🇧 Apply in the driver portal.\n{link}', ephemeral=True)
+        if kind not in TICKETS:
+            return await interaction.followup.send('Ungültiges Ticket / Invalid ticket', ephemeral=True)
         g = interaction.guild
         async with LOCK:
             if DB.execute('SELECT 1 FROM tickets WHERE owner_id=? AND kind=? AND closed=0',
@@ -446,9 +466,33 @@ async def ensure_roles(g):
                 LOG.warning('Could not assign LCA Bot role: %s', exc)
 
 
+async def archive_portal_channels(g):
+    channels = [
+        channel for category in g.categories
+        for channel in category.text_channels
+        if channel.name in PORTAL_ARCHIVE_CHANNELS.get(category.name, ())
+    ]
+    if DRY_RUN:
+        for channel in channels:
+            LOG.info("ARCHIVE TEXT %s", channel.name)
+        return
+    if not channels:
+        return
+    archive_name = 'ARCHIVE · PORTAL'
+    permissions = overwrites(g, EXEC, readonly=True)
+    archive = discord.utils.get(g.categories, name=archive_name)
+    if not archive:
+        archive = await g.create_category(archive_name, overwrites=permissions)
+    for channel in channels:
+        try:
+            await channel.edit(category=archive, overwrites=permissions,
+                               reason='LCA workflow moved to the driver portal; preserve history')
+        except discord.HTTPException:
+            LOG.exception('Could not archive portal channel %s', channel.id)
+
+
 async def ensure_channels(g):
-    if '📋・convoy-information' in CATS['EVENTS & CONVOYS'] and '🚛・lca-convoy-server' not in CATS['EVENTS & CONVOYS']:
-        CATS['EVENTS & CONVOYS'].insert(CATS['EVENTS & CONVOYS'].index('📋・convoy-information') + 1, '🚛・lca-convoy-server')
+    await archive_portal_channels(g)
     for i, (name, channels) in enumerate(CATS.items()):
         cat = discord.utils.get(g.categories, name=name)
         LOG.info('%s CATEGORY %s', 'EXISTS' if cat else 'CREATE', name)
@@ -468,7 +512,7 @@ async def ensure_channels(g):
             if not c:
                 make = g.create_voice_channel if voice else g.create_text_channel
                 await make(label, category=cat, overwrites=permissions)
-            elif APPLY_EXISTING or label == '🚛・lca-convoy-server':
+            elif APPLY_EXISTING:
                 await c.edit(overwrites=permissions)
 
     cat = discord.utils.get(g.categories, name='EXECUTIVE OFFICE')
@@ -500,16 +544,14 @@ async def ensure_channels(g):
         elif APPLY_EXISTING:
             await existing.edit(overwrites=permissions)
 
-MESSAGES['command-reference'] = "**🛠️ LCA Bot – Command Reference / Befehlsübersicht**\n\n`/verify` — Regeln akzeptieren / Accept rules (everyone)\n`/trial member fleet` — 7 Tage Probezeit starten / Start 7-day trial (CEO, COO, HR)\n`/promote member` — Nach 7 Tagen aufnehmen / Approve after 7 days (CEO, COO, HR, responsible Fleet Manager)\n`/fleet member fleet` — Hauptflotte wechseln / Change primary fleet (CEO, COO, HR)\n`/absence on_leave` — Abwesenheit setzen / Toggle leave (LCA Member)\n`/close` — Ticket schließen / Close ticket (ticket owner or assigned staff)\n`/template` — Servervorlage aktualisieren / Sync server template (CEO, COO)\n\n**Flotten / Fleets:** Truck, Escort, Bus.\nBefehle im jeweiligen passenden Kanal ausführen / Run commands in the appropriate channel."
+MESSAGES['command-reference'] = "**🛠️ LCA Bot – Command Reference / Befehlsübersicht**\n\n`/trial member fleet` — 7 Tage Probezeit starten / Start 7-day trial (CEO, COO, HR)\n`/promote member` — Nach 7 Tagen aufnehmen / Approve after 7 days (CEO, COO, HR, responsible Fleet Manager)\n`/fleet member fleet` — Hauptflotte wechseln / Change primary fleet (CEO, COO, HR)\n`/absence on_leave` — Abwesenheit setzen / Toggle leave (LCA Member)\n`/close` — Ticket schließen / Close ticket (ticket owner or assigned staff)\n`/template` — Servervorlage aktualisieren / Sync server template (CEO, COO)\n\n**Flotten / Fleets:** Truck, Escort, Bus.\nBefehle im jeweiligen passenden Kanal ausführen / Run commands in the appropriate channel."
 
 
 if SKIN_SUBSCRIPTIONS_ENABLED:
     MESSAGES['skin-subscriptions'] = '**HaulMP Skin-Slots**\n`/skin add` – Slot erfassen / Record slot\n`/skin list` – Übersicht / Overview\n`/skin renew` – Verlängerung / Renewal\n`/skin cancel` – Beenden / End slot'
 
-MESSAGES['lca-convoy-server'] = 'LCA Convoy Server'
 
 OFFICIAL_MESSAGES = {
-    'lca-convoy-server': ["## 🇩🇪 LCA Convoy Server – Beitrittsanleitung\nUnser eigener ETS2 Convoy Server ist laut Betreiber für 1024 Slots konfiguriert.\n\n**1. Spielerlimit anpassen**\nETS2 vollständig schließen. Im Dokumente-Ordner `Euro Truck Simulator 2` die Datei `config.cfg` mit einem Texteditor öffnen (bei OneDrive ggf. dort unter Dokumente suchen). Nach `g_max_convoy_size` suchen und die bestehende Zeile ändern:\n```cfg\nuset g_max_convoy_size \"1024\"\n```\nDatei speichern. Hinweis: Öffentlich dokumentiert sind bis zu 128 Spieler; 1024 erfordert eine kompatible Spiel-/Serverversion und ist noch zu bestätigen. Falls der Wert zurückgesetzt wird, bitte den Support kontaktieren.\n\n**2. LCA-Mod installieren**\nDie aktuelle Pflichtmod von LCA herunterladen. Bei einer .scs-Datei diese in `Dokumente/Euro Truck Simulator 2/mod` kopieren (Ordner ggf. erstellen). ETS2 starten, im Mod-Manager die Mod aktivieren und Änderungen bestätigen. Bei einer Workshop-Mod stattdessen abonnieren und aktivieren. Die Version muss mit dem Server übereinstimmen.\n\n**3. Server beitreten**\nProfil laden, Convoy öffnen, nach `LCA Transport Server` suchen und den Server auswählen. Serverpasswort: `LCA123`. Bei Problemen Spielversion, Mod-Version und Spielerlimit prüfen. Den Mod-Download ergänzen wir noch.","## 🇬🇧 LCA Convoy Server – How to join\nOur own ETS2 convoy server is configured for 1024 slots according to its operator.\n\n**1. Adjust your player limit**\nClose ETS2 completely. Open `config.cfg` in your Documents/Euro Truck Simulator 2 folder (check OneDrive Documents if applicable). Find `g_max_convoy_size` and change the existing line:\n```cfg\nuset g_max_convoy_size \"1024\"\n```\nSave the file. Note: publicly documented support is up to 128 players; 1024 requires a compatible game/server build and is yet to be verified. Contact support if the setting resets.\n\n**2. Install the required LCA mod**\nDownload the current required LCA mod. Copy the .scs file into `Documents/Euro Truck Simulator 2/mod` (create the folder if needed), start ETS2, activate the mod in Mod Manager and confirm changes. For a Workshop mod, subscribe and activate it instead. The mod version must match the server.\n\n**3. Join the server**\nLoad your profile, open Convoy, search for `LCA Transport Server` and select the server. Server password: `LCA123`. If you have issues, check your game version, mod version and player limit. The mod download will be added."],
     'about-lca': ["## 🇩🇪 Über LCA Transport Group\n\n🚛 **Dein Truck. Dein Abenteuer. Unser Team.**\n\nWillkommen bei der LCA Transport Group! Wir sind eine internationale virtuelle Spedition für Euro Truck Simulator 2 und TruckersMP mit Hauptsitz in Deutschland (Berlin/Bremen).\n\nOb gemütliche Landstraßen, lange Autobahnfahrten oder gemeinsame Konvois – bei uns verbindet uns die Leidenschaft für den virtuellen Transport.\n\n### 💙 Was dich bei uns erwartet:\n\n• **Entspanntes Fahren:** Fahre, wann du Zeit und Lust hast. Der Spaß steht im Vordergrund.\n• **Gemeinsam oder alleine:** Ob Singleplayer oder Multiplayer – du entscheidest.\n• **Gemeinsame Konvois:** Erkunde Europas Straßen zusammen mit anderen Fahrern.\n• **Eine starke Gemeinschaft:** Freundlichkeit, Zusammenhalt und gegenseitiger Respekt.\n• **Realistisches Fahren:** Professionalität statt Raserei.\n• **Internationale Community:** Gemeinsam unterwegs, unabhängig von Herkunft und Landesgrenzen.\n\n### 🛣️ Unsere Philosophie\n\nBei uns geht es nicht darum, möglichst schnell ans Ziel zu kommen. Wir legen Wert auf sauberes, realistisches und rücksichtsvolles Fahren.\n\nEgal, ob du gerade erst angefangen hast oder bereits tausende Kilometer hinter dir liegen – bei uns bist du herzlich willkommen!\n\n### 🔑 Bereit für deine nächste Tour?\n\nBewirb dich direkt über unser Firmenprofil und werde Teil der LCA Transport Group!\n\n🌐 Website: https://lcatransport.com\n\n**LCA Transport Group – Driven Beyond Borders.**", "## 🇬🇧 About LCA Transport Group\n\n🚛 **Your Truck. Your Adventure. Our Team.**\n\nWelcome to LCA Transport Group! We are an international virtual trucking company for Euro Truck Simulator 2 and TruckersMP, based in Germany (Berlin/Bremen).\n\nWhether it's peaceful country roads, long highway journeys or exciting convoys – we share a passion for virtual trucking.\n\n### 💙 What you can expect:\n\n• **Relaxed driving:** Drive whenever you have the time and feel like it. Enjoyment comes first.\n• **Solo or together:** Singleplayer or multiplayer – the choice is yours.\n• **Group convoys:** Explore European roads alongside fellow drivers.\n• **A strong community:** Friendliness, teamwork and mutual respect.\n• **Realistic driving:** Professionalism over racing.\n• **International community:** Bringing drivers together across borders.\n\n### 🛣️ Our philosophy\n\nIt's not about reaching your destination as quickly as possible. We value clean, realistic and respectful driving.\n\nWhether you're a beginner or an experienced driver with thousands of kilometres behind you – everyone is welcome!\n\n### 🔑 Ready for your next journey?\n\nApply directly through our company profile and become part of LCA Transport Group!\n\n🌐 Website: https://lcatransport.com\n\n**LCA Transport Group – Driven Beyond Borders.**"],
     'rules': ["# 🇩🇪 Regelwerk\n\n## Allgemein\n\n- Das Mindestalter für die Mitgliedschaft beträgt 12 Jahre.\n- Respektiere alle Fahrer und Mitglieder.\n- Keine Beleidigungen oder toxisches Verhalten.\n- Kein unnötiges Drama.\n- Höre auf die Anweisungen des Managements und der Convoy Control.\n\n## Fahren\n\n- Keine Rennfahrer.\n- Kein gefährliches Überholen.\n- Abstand halten.\n- Konvois sauber und ruhig fahren.\n- Keine absichtlichen Crashes oder Rammen.\n- Geschwindigkeit dem Konvoi anpassen.\n- Realistisches Fahren wird bevorzugt.\n\n## Aktivität\n\n- Inaktive Mitglieder können entfernt werden.\n- Teilnahme an Konvois ist gerne gesehen.\n- Repräsentiere LCA Transport professionell.", "# 🇬🇧 Rules\n\n## General\n\n- You must be at least 12 years old to join.\n- Respect all drivers and members.\n- No insults or toxic behavior.\n- No unnecessary drama.\n- Follow instructions from management and convoy control.\n\n## Driving\n\n- No racing.\n- No dangerous overtaking.\n- Keep safe distance.\n- Drive calmly during convoys.\n- No intentional crashing or ramming.\n- Match the convoy speed.\n- Realistic driving is preferred.\n\n## Activity\n\n- Inactive members may be removed.\n- Participation in convoys is appreciated.\n- Represent LCA Transport professionally."],
 }
@@ -578,13 +620,22 @@ async def publish_panels(g):
                     m = await c.send(body)
                 DB.execute('INSERT OR REPLACE INTO official_panels VALUES (?,?,?)', (c.id, part, m.id))
             continue
-        view = RolePanel() if key == 'select-roles' else TicketPanel() if key in ('apply-now', 'create-ticket', 'partnership-request') else None
+        view = RolePanel() if key == 'select-roles' else TicketPanel() if key == 'create-ticket' else None
         saved = DB.execute('SELECT message_id FROM panels WHERE channel_id=?', (c.id,)).fetchone()
         if saved:
             try:
                 existing = await c.fetch_message(saved[0])
-                if key in ('official-links', 'command-reference', 'how-to-apply') and existing.author.id == bot.user.id and existing.content != text:
-                    await existing.edit(content=text)
+                if existing.author.id == bot.user.id:
+                    if key == 'apply-now' and (existing.content != text or existing.components):
+                        await existing.edit(content=text, view=None)
+                    elif key in ('welcome', 'official-links', 'command-reference', 'driver-information') and existing.content != text:
+                        await existing.edit(content=text)
+                    elif key == 'create-ticket':
+                        existing_options = [option.label for row in existing.components
+                                            for item in row.children
+                                            for option in getattr(item, 'options', ())]
+                        if existing_options != [name for name in TICKETS if name not in PORTAL_TICKETS]:
+                            await existing.edit(content=text, view=view)
                 continue
             except discord.NotFound:
                 DB.execute('DELETE FROM panels WHERE channel_id=?', (c.id,))
@@ -603,20 +654,6 @@ async def sync_template(g):
     except (discord.HTTPException, discord.Forbidden) as exc:
         LOG.warning('Template not available: %s', exc)
         return None
-
-
-@bot.tree.command(name='verify', description='Regeln akzeptieren / Accept rules', guild=guild_commands)
-async def verify(interaction: discord.Interaction):
-    if DRY_RUN or interaction.user.pending:
-        return await interaction.response.send_message('Regelprüfung abschließen / Complete rule screening first', ephemeral=True)
-    await interaction.response.defer(ephemeral=True)
-    add = role(interaction.guild, 'Community Member')
-    guest = role(interaction.guild, 'Guest')
-    if add:
-        await interaction.user.add_roles(add, reason='LCA verification')
-    if guest and guest in interaction.user.roles:
-        await interaction.user.remove_roles(guest, reason='LCA verification')
-    await interaction.followup.send('✅ Verifiziert / Verified', ephemeral=True)
 
 
 @bot.tree.command(name='trial', description='Sieben Tage Probezeit starten / Start trial', guild=guild_commands)
@@ -853,18 +890,46 @@ async def on_member_ban(guild, user):
         await audit(guild, 'moderation-logs', f'Ban: {user.name} (ID: {user.id})')
 
 
+completed_role_removals = set()
+
+
 @tasks.loop(minutes=1)
 async def sync_portal_roles():
     guild = bot.get_guild(GUILD_ID)
     if not guild or DRY_RUN:
         return
     try:
-        snapshot = await asyncio.to_thread(
+        snapshot, removals = await asyncio.to_thread(
             fetch_roles, FLEET_PORTAL_URL, FLEET_BOT_SYNC_SECRET, role_catalogue(guild),
+            FLEET_PORTAL_SYNC_URL, completed_role_removals,
         )
-    except Exception as exc:
-        LOG.warning('Portal role snapshot unavailable (%s); keeping Discord roles', type(exc).__name__)
+    except PortalHTTPError as exc:
+        LOG.warning('Portal role sync failed: %s', exc)
         return
+    except Exception as exc:
+        LOG.warning('Portal role snapshot unavailable (%s via %s); keeping Discord roles',
+                    type(exc).__name__, 'Docker network' if FLEET_PORTAL_SYNC_URL else 'public URL')
+        return
+    completed_role_removals.clear()
+    for job, user_id in removals.items():
+        try:
+            member = await guild.fetch_member(user_id)
+        except discord.NotFound:
+            member = None
+        except discord.HTTPException as exc:
+            LOG.warning('Unable to fetch member for portal role removal %s (HTTP %s)', job, exc.status)
+            continue
+        try:
+            if member is not None and not await remove_account_roles(member):
+                LOG.warning('Discord role hierarchy blocks part of portal role removal %s', job)
+                continue
+        except discord.HTTPException as exc:
+            LOG.warning('Unable to finish portal role removal %s (HTTP %s)', job, exc.status)
+            continue
+        DB.execute('DELETE FROM portal_managed_roles WHERE origin=? AND guild_id=? AND user_id=?',
+                   (FLEET_PORTAL_URL, guild.id, user_id))
+        completed_role_removals.add(job)
+
     for user_id, desired in snapshot.items():
         try:
             member = await guild.fetch_member(user_id)
