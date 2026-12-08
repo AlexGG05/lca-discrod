@@ -6,25 +6,25 @@ GROUP = ['Human Resources Manager', 'Community Manager', 'Event Manager', 'Media
 MANAGERS = [f + ' Fleet Manager' for f in FLEETS]
 DISPATCH = [f + ' Dispatcher' for f in FLEETS]
 DRIVERS = [f + ' Driver' for f in FLEETS]
-MEMBERS = ['LCA Veteran', 'LCA Member', 'Trial Driver', 'VTC Partner', 'Applicant', 'Community Member', 'Guest', 'On Leave']
+MEMBERS = ['Asphalt Union Veteran', 'Asphalt Union Member', 'Trial Driver', 'VTC Partner', 'Applicant', 'Community Member', 'Guest', 'On Leave']
 SELF = ['German', 'English', 'HaulMP', 'TruckersMP', 'Convoy Ping', 'Event Ping', 'News Ping', 'Media Ping']
-ROLES = EXEC + GROUP + MANAGERS + DISPATCH + ['LCA Bot'] + DRIVERS + MEMBERS + SELF
+ROLES = EXEC + GROUP + MANAGERS + DISPATCH + ['Asphalt Union Bot'] + DRIVERS + MEMBERS + SELF
 STAFF = EXEC + GROUP + MANAGERS + DISPATCH
 HR = EXEC + ['Human Resources Manager']
-ACTIVE = STAFF + DRIVERS + ['LCA Member', 'Trial Driver']
+ACTIVE = STAFF + DRIVERS + ['Asphalt Union Member', 'Trial Driver']
 COMM = ACTIVE + ['Community Member', 'Applicant', 'VTC Partner']
 COLORS = dict(zip(EXEC + GROUP, [0xe74c3c, 0xe67e22, 0x9b59b6, 0x8e44ad, 0x16a085, 0xd35400]))
 for f, color in zip(FLEETS, [0x3498db, 0xf1c40f, 0x2ecc71]):
     for suffix in [' Fleet Manager', ' Dispatcher', ' Driver']:
         COLORS[f + suffix] = color
-COLORS.update({'LCA Bot': 0x607d8b, 'VTC Partner': 0xe91e63, 'Trial Driver': 0xaab7b8})
+COLORS.update({'Asphalt Union Bot': 0x607d8b, 'VTC Partner': 0xe91e63, 'Trial Driver': 0xaab7b8})
 
 # v: is an internal marker; the actual Discord voice channel name begins with 🔊.
 CATS = {
-'INFORMATION': '👋・welcome|📜・rules|📢・announcements|🏢・about-lca|📊・company-structure|🔗・official-links|🤝・partners|🎭・select-roles',
+'INFORMATION': '👋・welcome|📜・rules|📢・announcements|🏢・about-asphalt-union|📊・company-structure|🔗・official-links|🤝・partners|🎭・select-roles',
 'RECRUITMENT': '📋・requirements|📝・how-to-apply|🎫・apply-now|❓・questions',
 'COMMUNITY': '💬・general-de|💬・general-en|👋・introductions|📸・screenshots|🎬・clips-and-videos|💭・off-topic|💡・suggestions|v:Community Lounge 01|v:Community Lounge 02|v:AFK',
-'LCA MEMBERS': '📢・internal-announcements|💬・member-chat|📋・driver-information|📅・absence-notice|🎨・official-skins|📥・downloads-and-tools|💡・member-feedback|📸・member-gallery|v:Drivers Lounge 01|v:Drivers Lounge 02|v:Drivers Lounge 03',
+'ASPHALT UNION MEMBERS': '📢・internal-announcements|💬・member-chat|📋・driver-information|📅・absence-notice|🎨・official-skins|📥・downloads-and-tools|💡・member-feedback|📸・member-gallery|v:Drivers Lounge 01|v:Drivers Lounge 02|v:Drivers Lounge 03',
 'EVENTS & CONVOYS': '📅・upcoming-events|📝・convoy-registration|📋・convoy-information|💬・event-chat|📸・event-gallery|v:Event Briefing|v:Convoy 01|v:Convoy 02|v:Event Control',
 'PARTNERSHIPS': '📢・partner-announcements|💬・partner-chat|📅・joint-events|🎫・partnership-request|v:Partner Meeting',
 'SUPPORT': 'ℹ️・support-information|🎫・create-ticket|v:Support Waiting Room',
@@ -48,7 +48,7 @@ def is_retired_fleet_category(name):
 PORTAL_ARCHIVE_CHANNELS = {
     'RECRUITMENT': {'📋・requirements', '📝・how-to-apply'},
     'COMMUNITY': {'💡・suggestions'},
-    'LCA MEMBERS': {'📋・driver-information', '📅・absence-notice', '📥・downloads-and-tools', '💡・member-feedback'},
+    'ASPHALT UNION MEMBERS': {'📋・driver-information', '📅・absence-notice', '📥・downloads-and-tools', '💡・member-feedback'},
     'EVENTS & CONVOYS': {
         '📅・upcoming-events', '📝・convoy-registration', '📋・convoy-information',
         '📸・event-gallery', '🚛・lca-convoy-server',
@@ -59,8 +59,8 @@ PORTAL_ARCHIVE_CHANNELS = {
     'HUMAN RESOURCES': {'📥・applications', '🆕・trial-drivers', '👥・member-management', '⬆️・promotions'},
 }
 PORTAL_TICKETS = {
-    'Driver Application': 'https://lcatransport.com/bewerben',
-    'Partnership Request': 'https://lcatransport.com/fahrerportal?area=cooperation',
+    'Driver Application': 'https://asphaltunion.com/bewerben',
+    'Partnership Request': 'https://asphaltunion.com/fahrerportal?area=cooperation',
 }
 
 CATS = {name: [channel for channel in channels.split('|')
@@ -71,7 +71,7 @@ ACCESS = {
     'INFORMATION': None,
     'RECRUITMENT': None,
     'COMMUNITY': COMM,
-    'LCA MEMBERS': ACTIVE,
+    'ASPHALT UNION MEMBERS': ACTIVE,
     'EVENTS & CONVOYS': COMM,
     'PARTNERSHIPS': ['VTC Partner'] + EXEC,
     'SUPPORT': None,

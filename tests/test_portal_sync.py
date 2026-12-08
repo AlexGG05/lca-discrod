@@ -12,7 +12,7 @@ from portal_sync import PortalHTTPError, apply_member_roles, fetch_roles, remove
 
 class PortalSyncTest(unittest.IsolatedAsyncioTestCase):
     def test_posts_role_catalogue_and_reads_assignments(self):
-        role = SimpleNamespace(id=123456789012345678, name='LCA Member', is_assignable=lambda: True)
+        role = SimpleNamespace(id=123456789012345678, name='Asphalt Union Member', is_assignable=lambda: True)
         permissions = SimpleNamespace(manage_roles=True)
         guild = SimpleNamespace(roles=[role], me=SimpleNamespace(guild_permissions=permissions))
         roles = role_catalogue(guild)
@@ -29,16 +29,16 @@ class PortalSyncTest(unittest.IsolatedAsyncioTestCase):
         req = opener.open.call_args.args[0]
         self.assertEqual(req.get_method(), 'POST')
         self.assertEqual(json.loads(req.data), {
-            'roles': [{'id': str(role.id), 'name': 'LCA Member', 'assignable': True}],
+            'roles': [{'id': str(role.id), 'name': 'Asphalt Union Member', 'assignable': True}],
         })
 
     def test_docker_sync_uses_only_the_private_service_alias_without_proxy(self):
         opener = MagicMock()
         opener.open.return_value.__enter__.return_value.read.return_value = b'{"members":{}}'
         with patch('portal_sync.build_opener', return_value=opener) as build:
-            self.assertEqual(fetch_roles('https://portal.example', 'test' * 8, [], 'http://lca-portal:3000'), ({}, {}))
+            self.assertEqual(fetch_roles('https://portal.example', 'test' * 8, [], 'http://asphalt-union-portal:3000'), ({}, {}))
             self.assertEqual(opener.open.call_args.args[0].full_url,
-                             'http://lca-portal:3000/api/fleet?action=discord-roles')
+                             'http://asphalt-union-portal:3000/api/fleet?action=discord-roles')
             self.assertEqual(build.call_args.args[1].proxies, {})
             with self.assertRaises(ValueError):
                 fetch_roles('https://portal.example', 'test' * 8, [], 'http://another-host:3000')
@@ -60,10 +60,10 @@ class PortalSyncTest(unittest.IsolatedAsyncioTestCase):
             guild = SimpleNamespace(id=1, get_role=roles.get)
             member = SimpleNamespace(id=2, guild=guild, pending=False, roles=[roles[10]], add_roles=AsyncMock(), remove_roles=AsyncMock())
             await apply_member_roles(db, 'https://portal.example', member, {10, 20})
-            member.add_roles.assert_awaited_once_with(roles[20], reason='LCA Fahrerportal')
+            member.add_roles.assert_awaited_once_with(roles[20], reason='Asphalt Union Fahrerportal')
             member.roles.append(roles[20])
             await apply_member_roles(db, 'https://portal.example', member, {30})
-            member.remove_roles.assert_awaited_once_with(roles[20], reason='LCA Fahrerportal')
+            member.remove_roles.assert_awaited_once_with(roles[20], reason='Asphalt Union Fahrerportal')
             self.assertEqual(db.execute('SELECT role_id FROM portal_managed_roles').fetchall(), [(30,)])
 
 
@@ -80,8 +80,8 @@ class PortalSyncTest(unittest.IsolatedAsyncioTestCase):
             member.remove_roles.assert_not_awaited()
             member.pending = False
             await apply_member_roles(db, 'https://portal.example', member, {20})
-            member.add_roles.assert_awaited_once_with(community, reason='LCA Fahrerportal')
-            member.remove_roles.assert_awaited_once_with(guest, reason='LCA Fahrerportal: community onboarding')
+            member.add_roles.assert_awaited_once_with(community, reason='Asphalt Union Fahrerportal')
+            member.remove_roles.assert_awaited_once_with(guest, reason='Asphalt Union Fahrerportal: community onboarding')
 
     async def test_account_removal_clears_all_ordinary_assignable_roles(self):
         def role(default=False, managed=False, assignable=True):
@@ -92,6 +92,6 @@ class PortalSyncTest(unittest.IsolatedAsyncioTestCase):
         member = SimpleNamespace(roles=[role(default=True), role(managed=True), ordinary, above_bot],
                                  remove_roles=AsyncMock())
         self.assertFalse(await remove_account_roles(member))
-        member.remove_roles.assert_awaited_once_with(ordinary, reason='LCA Fahrerportal: account deleted')
+        member.remove_roles.assert_awaited_once_with(ordinary, reason='Asphalt Union Fahrerportal: account deleted')
         member.roles = [role(default=True), role(managed=True)]
         self.assertTrue(await remove_account_roles(member))

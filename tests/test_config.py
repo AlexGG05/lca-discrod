@@ -25,11 +25,11 @@ class TestLcaConfig(unittest.TestCase):
     def test_retired_fleet_category_name_variants(self):
         for name in ('Truck Division', 'Escort Divison', 'Bus Divison', '🚛・Truck-Division'):
             self.assertTrue(is_retired_fleet_category(name), name)
-        for name in ('LCA MEMBERS', 'Truck Division Archive', 'Partner Truck Division'):
+        for name in ('ASPHALT UNION MEMBERS', 'Truck Division Archive', 'Partner Truck Division'):
             self.assertFalse(is_retired_fleet_category(name), name)
 
     def test_shared_member_channels(self):
-        channels = CATS['LCA MEMBERS']
+        channels = CATS['ASPHALT UNION MEMBERS']
         self.assertIn('📸・member-gallery', channels)
         self.assertEqual([name for name in channels if name.startswith('v:Drivers Lounge')],
                          ['v:Drivers Lounge 01', 'v:Drivers Lounge 02', 'v:Drivers Lounge 03'])

@@ -50,8 +50,8 @@ def fetch_roles(origin, secret, roles, sync_origin="", completed=()):
     if (url.scheme != 'https' or not url.hostname or url.username or url.password
             or url.path.rstrip('/') or url.query or url.fragment or len(secret) < 32):
         raise ValueError('Portal role sync requires an HTTPS origin and a shared secret')
-    if sync_origin and sync_origin != 'http://lca-portal:3000':
-        raise ValueError('The Docker role sync URL must be http://lca-portal:3000')
+    if sync_origin and sync_origin != 'http://asphalt-union-portal:3000':
+        raise ValueError('The Docker role sync URL must be http://asphalt-union-portal:3000')
     endpoint = sync_origin or origin.rstrip('/')
     handlers = [NoRedirect()]
     if sync_origin:
@@ -63,7 +63,7 @@ def fetch_roles(origin, secret, roles, sync_origin="", completed=()):
             'Authorization': f'Bearer {secret}',
             'Content-Type': 'application/json',
             'Accept': 'application/json',
-            'User-Agent': 'LCA-DiscordBot/1.0',
+            'User-Agent': 'Asphalt-Union-DiscordBot/1.0',
         },
         method='POST',
     )
@@ -98,7 +98,7 @@ async def remove_account_roles(member):
     roles = [role for role in member.roles if not role.is_default() and not role.managed]
     assignable = [role for role in roles if role.is_assignable()]
     if assignable:
-        await member.remove_roles(*assignable, reason='LCA Fahrerportal: account deleted')
+        await member.remove_roles(*assignable, reason='Asphalt Union Fahrerportal: account deleted')
     return len(assignable) == len(roles)
 
 
@@ -115,18 +115,18 @@ async def apply_member_roles(db, origin, member, desired):
         if role and role_id in present:
             if not role.is_assignable():
                 continue
-            await member.remove_roles(role, reason='LCA Fahrerportal')
+            await member.remove_roles(role, reason='Asphalt Union Fahrerportal')
         db.execute('DELETE FROM portal_managed_roles WHERE origin=? AND guild_id=? AND user_id=? AND role_id=?',
                    (*key, role_id))
     for role_id in sorted(desired - present):
         role = member.guild.get_role(role_id)
         if not role or not role.is_assignable():
             continue
-        await member.add_roles(role, reason='LCA Fahrerportal')
+        await member.add_roles(role, reason='Asphalt Union Fahrerportal')
         present.add(role_id)
         db.execute('INSERT OR IGNORE INTO portal_managed_roles VALUES (?,?,?,?)', (*key, role_id))
     if any((role := member.guild.get_role(role_id)) and role.name == 'Community Member'
            for role_id in desired & present):
         guest = next((role for role in member.roles if role.name == 'Guest'), None)
         if guest and guest.id not in desired and guest.is_assignable():
-            await member.remove_roles(guest, reason='LCA Fahrerportal: community onboarding')
+            await member.remove_roles(guest, reason='Asphalt Union Fahrerportal: community onboarding')

@@ -1,8 +1,8 @@
-name: Build and publish LCA Discord Bot
+name: Build and publish Asphalt Union Discord Bot
 
 on:
   push:
-    branches: [main, portal-rank-sync]
+    branches: [asphalt-union]
   workflow_dispatch:
 
 permissions:
@@ -10,11 +10,12 @@ permissions:
   packages: write
 
 concurrency:
-  group: lca-discord-publish
+  group: asphalt-union-discord-publish
   cancel-in-progress: false
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/asphalt-union'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -34,7 +35,7 @@ jobs:
           DRY_RUN: "true"
         run: |
           python -m pip install -r requirements.txt
-          python -c "import bot; assert {command.name for command in bot.bot.tree.get_commands(guild=bot.guild_commands)} == {'trial', 'promote', 'fleet', 'absence', 'close', 'template'} | ({'skin'} if bot.SKIN_SUBSCRIPTIONS_ENABLED else set()); assert len(bot.MESSAGES['welcome'].encode('utf-16-le')) // 2 <= 2000; assert 'https://lcatransport.com/fahrerportal' in bot.MESSAGES['welcome']; print('Discord slash commands and welcome message verified')"
+          python -c "import bot; assert {command.name for command in bot.bot.tree.get_commands(guild=bot.guild_commands)} == {'trial', 'promote', 'fleet', 'absence', 'close', 'template'} | ({'skin'} if bot.SKIN_SUBSCRIPTIONS_ENABLED else set()); assert len(bot.MESSAGES['welcome'].encode('utf-16-le')) // 2 <= 2000; assert 'https://asphaltunion.com/fahrerportal' in bot.MESSAGES['welcome']; print('Discord slash commands and welcome message verified')"
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
       - name: Login to GHCR
@@ -49,10 +50,10 @@ jobs:
           context: .
           push: true
           tags: |
-            ghcr.io/alexgg05/lca-discrod:${{ github.ref_name == 'main' && 'latest' || 'portal-sync' }}
+            ghcr.io/alexgg05/lca-discrod:asphalt-union
             ghcr.io/alexgg05/lca-discrod:sha-${{ github.sha }}
           labels: |
             org.opencontainers.image.source=https://github.com/AlexGG05/lca-discrod
-            org.opencontainers.image.description=LCA Transport Group Discord bot
+            org.opencontainers.image.description=Asphalt Union Discord bot
           cache-from: type=gha
           cache-to: type=gha,mode=max

@@ -1,6 +1,6 @@
-# LCA Transport Group — Discord Bot
+# Asphalt Union — Discord Bot
 
-**Driven Beyond Borders** · [Website](https://lcatransport.com) · [Discord](https://discord.gg/gspvFCtzJ7)
+**Driven Beyond Borders** · [Website](https://asphaltunion.com)
 
 Discord-Bot für die endgültig ausgewählten **32 Rollen, 11 aktive Kategorien, 55 Basiskanäle (40 Text / 15 Voice)** und alle drei aktiven Flotten **Truck / Escort / Bus**.
 
@@ -8,12 +8,12 @@ Discord-Bot für die endgültig ausgewählten **32 Rollen, 11 aktive Kategorien,
 - Rechtevergabe, deutsche und englische Infotexte, Rollen-Selbstauswahl.
 - Acht private Ticketarten, Transkripte, SQLite-Datenhaltung, 7-Tage-Probezeit mit HR-Reminder und manueller Freigabe.
 - Discord-Servervorlage, Mitglieder- und Moderationslogs.
-- GitHub Action baut bei jedem Push zu `main` ein Docker-Image nach **ghcr.io/alexgg05/lca-discrod:latest**.
+- GitHub Action baut bei jedem Push zu `asphalt-union` ein Docker-Image nach **ghcr.io/alexgg05/lca-discrod:asphalt-union**.
 - Ein mit dem LCA-Container gescopeter Watchtower-Fork zieht Updates alle fünf Minuten.
 
 ## Arcane: Nur Docker Compose
 
-1. Im Discord Developer Portal einen Bot erstellen, **Server Members Intent** aktivieren und mit Scopes `bot` sowie `applications.commands` einladen. Er braucht für die Einrichtung eine Rolle **oberhalb der 32 LCA-Rollen**, mit **Manage Roles, Manage Channels, Manage Guild, Send Messages, Manage Messages, Read Message History**. Um die CEO-Rolle mit Administratorrecht zu erzeugen, benötigt er für die Ersteinrichtung selbst entsprechend ausreichende Rechte; diese nach Abschluss auf das Nötige reduzieren.
+1. Im Discord Developer Portal einen Bot erstellen, **Server Members Intent** aktivieren und mit Scopes `bot` sowie `applications.commands` einladen. Er braucht für die Einrichtung eine Rolle **oberhalb der 32 Asphalt-Union-Rollen**, mit **Manage Roles, Manage Channels, Manage Guild, Send Messages, Manage Messages, Read Message History**. Um die CEO-Rolle mit Administratorrecht zu erzeugen, benötigt er für die Ersteinrichtung selbst entsprechend ausreichende Rechte; diese nach Abschluss auf das Nötige reduzieren.
 2. Discord-Server-ID kopieren (Entwicklermodus).
 3. In Arcane einen Stack anlegen, [compose.yaml](compose.yaml) einfügen und die Stack-Variablen `DISCORD_TOKEN` und `GUILD_ID` angeben. **Niemals den Token in GitHub speichern.**
 4. `DRY_RUN=true` für eine Vorschau; zum tatsächlichen Erstellen `DRY_RUN=false` verwenden. Der Compose-Standardwert ist `false`.
@@ -31,7 +31,7 @@ Der Compose-Stack enthält `nickfedor/watchtower`, den weiterhin gepflegten Fork
 ## Einstieg auf Discord
 
 Im Welcome-Kanal führt die zweisprachige Anleitung zum
-[Fahrerportal](https://lcatransport.com/fahrerportal). Mitglieder bestätigen
+[Fahrerportal](https://asphaltunion.com/fahrerportal). Mitglieder bestätigen
 ihre E-Mail-Adresse und verknüpfen dann im Portal ihr Discord-Konto. Beim
 nächsten Abgleich erhält das Discord-Konto die Rolle **Community Member**,
 und der Bot entfernt anschließend die Einstiegsrolle **Guest**.
@@ -58,7 +58,7 @@ Discord-Servervorlagen kopieren **keine Bots, Nachrichten, Tickets oder persiste
 ## Fehlerbehebung
 
 - **Image not found / unauthorized:** GitHub Action überprüfen, GHCR-Paket gegebenenfalls öffentlich machen.
-- **Missing Permissions / Forbidden:** Discord-Botrolle oberhalb der LCA-Rollen platzieren und Einladungsberechtigungen prüfen.
+- **Missing Permissions / Forbidden:** Discord-Botrolle oberhalb der Asphalt-Union-Rollen platzieren und Einladungsberechtigungen prüfen.
 - **Keine Änderungen:** `DRY_RUN` prüfen.
 - **Rollen oder Kanäle existieren bereits:** Werden mit `APPLY_EXISTING=false` nicht überschrieben; exakte Namensgleichheit erforderlich.
 - **Command not found:** `applications.commands` beim Invite prüfen; Bot neu starten.
@@ -75,7 +75,7 @@ Der Docker-Build wird über GitHub Actions automatisch ausgeführt. Vor dem prod
 
 ## Fahrerportal-Rangabgleich
 
-Nutze für diesen Stand das Image-Tag `portal-sync` aus der Compose.
+Nutze für diesen Stand das Image-Tag `asphalt-union` aus der Compose.
 Hinterlege `FLEET_PORTAL_URL` (HTTPS-Adresse ohne weiteren Pfad) und denselben
 zufälligen `FLEET_BOT_SYNC_SECRET` mit mindestens 32 Zeichen wie im Website-Projekt.
 Im Portal trägt ein Admin die Discord-Rollen-IDs je Portalrang ein. Sobald ein
@@ -85,11 +85,18 @@ Bei einer Entfernung im Portal entfernt der Bot nur Rollen, die er für diese
 Verknüpfung selbst vergeben hat. Bereits separat erteilte Discord-Rollen bleiben
 bestehen. Bei einem Fehler beim Portalabruf führt der Bot keine Änderungen aus.
 
-For Arcane projects on the same Docker host, create the private bridge once with
-`docker network create --internal lca-fleet-sync`. The website Compose must join
-the network with the alias `lca-portal`. The bot Compose sets
-`FLEET_PORTAL_SYNC_URL=http://lca-portal:3000` for direct sync. Keep the public
-HTTPS URL in `FLEET_PORTAL_URL` and the same `FLEET_BOT_SYNC_SECRET` in both projects.
+Standardmäßig greift der Bot über `https://asphaltunion.com` auf das Portal zu. Bei
+einer bestehenden Installation in Arcane das Image und `FLEET_PORTAL_URL`
+im vorhandenen Bot-Projekt ändern und das bisherige Volume an `/data`
+beibehalten. Einen alten Wert für `FLEET_PORTAL_SYNC_URL` entfernen, damit der
+Bot die neue öffentliche Adresse verwendet.
+
+Beim ersten Start werden vorhandene LCA-Mitgliedsrollen und der Info-Kanal in
+derselben Discord-Instanz umbenannt. Dadurch bleiben Rollen-IDs und bisherige
+Zuweisungen erhalten. Die Bot-Infotexte und das Skin-Bild werden im bestehenden
+Panel aktualisiert, sofern der Bot es über sein Datenvolume wiederfindet.
+Der Bot benennt den über `GUILD_ID` ausgewählten Discord-Server in Asphalt Union
+um und setzt bei der Umbenennung das Asphalt-Union-Icon.
 
 ## Kanäle mit Ersatz im Fahrerportal
 
@@ -99,4 +106,4 @@ Neue Fahrerbewerbungen und Partnerschaftsanträge laufen über das Fahrerportal.
 
 Wenn die optionale Skin-Verwaltung aktiviert ist, können CEO und COO `/skin` in `executive-chat` verwenden.
 
-Die Kanäle der bisherigen drei Flottenkategorien werden archiviert und die leeren Kategorien entfernt. Unter `LCA MEMBERS` gibt es eine gemeinsame `member-gallery` und die Sprachkanäle `Drivers Lounge 01–03`.
+Die Kanäle der bisherigen drei Flottenkategorien werden archiviert und die leeren Kategorien entfernt. Unter `ASPHALT UNION MEMBERS` gibt es eine gemeinsame `member-gallery` und die Sprachkanäle `Drivers Lounge 01–03`.

@@ -1,4 +1,4 @@
-"""LCA Transport Group: safe Discord bootstrap and persistent management bot."""
+"""Asphalt Union: safe Discord bootstrap and persistent management bot."""
 import asyncio
 import calendar
 from datetime import date
@@ -20,7 +20,7 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(mess
 LOG = logging.getLogger('lca')
 GUILD_ID = int(os.environ['GUILD_ID'])
 DRY_RUN = os.getenv('DRY_RUN', 'true').lower() in ('true', '1', 'yes')
-FLEET_PORTAL_URL = os.getenv('FLEET_PORTAL_URL', '').rstrip('/')
+FLEET_PORTAL_URL = os.getenv('FLEET_PORTAL_URL', 'https://asphaltunion.com').rstrip('/')
 FLEET_BOT_SYNC_SECRET = os.getenv('FLEET_BOT_SYNC_SECRET', '')
 FLEET_PORTAL_SYNC_URL = os.getenv('FLEET_PORTAL_SYNC_URL', '').rstrip('/')
 APPLY_EXISTING = os.getenv('APPLY_EXISTING', 'false').lower() in ('true', '1', 'yes')
@@ -50,12 +50,45 @@ bot = commands.Bot(command_prefix=commands.when_mentioned, intents=intents,
 guild_commands = discord.Object(id=GUILD_ID)
 
 
+LEGACY_ROLES = {
+    'Asphalt Union Member': 'LCA Member',
+    'Asphalt Union Veteran': 'LCA Veteran',
+    'Asphalt Union Bot': 'LCA Bot',
+}
+LEGACY_MEMBER_CATEGORY = 'LCA MEMBERS'
+MEMBER_CATEGORY = 'ASPHALT UNION MEMBERS'
+LEGACY_ABOUT_CHANNEL = '🏢・about-lca'
+ABOUT_CHANNEL = '🏢・about-asphalt-union'
+LEGACY_PORTAL_ORIGIN = 'https://lcatransport.com'
+
+
 def role(g, name):
-    return discord.utils.get(g.roles, name=name)
+    current = discord.utils.get(g.roles, name=name)
+    old = LEGACY_ROLES.get(name)
+    return current or (discord.utils.get(g.roles, name=old) if old else None)
 
 
 def chan(g, key):
-    return next((c for c in g.text_channels if c.name.split('・')[-1] == key), None)
+    current = next((c for c in g.text_channels if c.name.split('・')[-1] == key), None)
+    if current is None and key == 'about-asphalt-union':
+        return discord.utils.get(g.text_channels, name=LEGACY_ABOUT_CHANNEL)
+    return current
+
+
+async def rebrand_guild(g):
+    if DRY_RUN:
+        return
+    if g.name != 'Asphalt Union' or not g.icon:
+        try:
+            icon = Path(__file__).with_name('asphalt-union-icon.png').read_bytes()
+            await g.edit(name='Asphalt Union', icon=icon, reason='Asphalt Union rebrand')
+        except discord.HTTPException:
+            LOG.exception('Could not update the Discord server name and icon')
+    if g.me and g.me.nick != 'Asphalt Union Bot':
+        try:
+            await g.me.edit(nick='Asphalt Union Bot', reason='Asphalt Union rebrand')
+        except discord.HTTPException:
+            LOG.exception('Could not update the bot nickname')
 
 
 def is_staff(member, permitted):
@@ -73,7 +106,7 @@ def role_perms(name):
         p.update(kick_members=True, moderate_members=True)
     elif name == 'Event Manager':
         p.manage_events = True
-    elif name == 'LCA Bot':
+    elif name == 'Asphalt Union Bot':
         p.update(manage_roles=True, manage_channels=True, manage_messages=True,
                  manage_guild=True, view_audit_log=True)
     return p
@@ -117,7 +150,7 @@ def channel_rights(g, category, name):
     } or key.endswith(('-announcements', '-dispatch', '-information'))
     if category in ("COMMUNITY", "SUPPORT"):
         moderators.append('Community Manager')
-    if category == "INFORMATION" and key in ('announcements', 'about-lca'):
+    if category == "INFORMATION" and key in ('announcements', 'about-asphalt-union'):
         writers.append('Media Manager')
     if category == "RECRUITMENT":
         writers.append('Human Resources Manager')
@@ -144,35 +177,33 @@ async def audit(g, key, message):
 
 MESSAGES = {
     'welcome': (
-        '🇩🇪 **Willkommen bei LCA Transport Group!**\n'
-        '1. Öffne das [Fahrerportal](https://lcatransport.com/fahrerportal?lang=de) und erstelle ein Konto oder melde dich an.\n'
+        '🇩🇪 **Willkommen bei Asphalt Union!**\n'
+        '1. Öffne das [Fahrerportal](https://asphaltunion.com/fahrerportal?lang=de) und erstelle ein Konto oder melde dich an.\n'
         '2. Bestätige bei der Registrierung deine E-Mail-Adresse über den Link in deinem Postfach und lege dein Passwort fest.\n'
         '3. Melde dich im Portal an und wähle unter **Mein Konto** oder **Mein Profil** im Bereich **Discord** die Option **Discord verknüpfen**. Verwende das Discord-Konto, mit dem du auf diesem Server bist.\n'
         '4. Bestätige gegebenenfalls die Discord-Serverregeln. Der Bot vergibt **Community Member** beim nächsten Abgleich automatisch. Weitere Portalränge werden ebenfalls mit Discord abgeglichen.\n\n'
-        '🇬🇧 **Welcome to LCA Transport Group!**\n'
-        '1. Open the [driver portal](https://lcatransport.com/fahrerportal?lang=en) to create an account or sign in.\n'
+        '🇬🇧 **Welcome to Asphalt Union!**\n'
+        '1. Open the [driver portal](https://asphaltunion.com/fahrerportal?lang=en) to create an account or sign in.\n'
         '2. If you registered, confirm your email using the link in your inbox and set your password.\n'
         '3. Sign in and choose **Link Discord** in the **Discord** section under **My account** or **My profile**. Use the Discord account you joined this server with.\n'
         '4. Accept the Discord server rules if prompted. The bot assigns **Community Member** on the next sync. Other portal ranks sync to Discord as well.'
     ),
     'rules': '🇩🇪 Respektvoller Umgang, realistisches Fahren, Plattformregeln beachten. Kein Racing, keine absichtlichen Kollisionen, keine Belästigung. Interne Informationen vertraulich halten.\n🇬🇧 Be respectful, drive realistically, follow platform rules. No racing, deliberate collisions or harassment. Keep internal information confidential.',
-    'about-lca': '🇩🇪 Internationale virtuelle Spedition mit LKW-, Begleit- und Busflotte.\n🇬🇧 International virtual transport company with Truck, Escort and Bus fleets.\n**Driven Beyond Borders**',
-    'company-structure': 'CEO → COO → Group Management / Fleet Managers → Dispatchers → Drivers.\nAll divisions belong to LCA Transport Group.',
+    'about-asphalt-union': '🇩🇪 Internationale virtuelle Spedition mit LKW-, Begleit- und Busflotte.\n🇬🇧 International virtual transport company with Truck, Escort and Bus fleets.\n**Driven Beyond Borders**',
+    'company-structure': 'CEO → COO → Group Management / Fleet Managers → Dispatchers → Drivers.\nAll divisions belong to Asphalt Union.',
 
     'select-roles': '🇩🇪 Wähle deine Sprachen, Plattformen und Benachrichtigungen.\n🇬🇧 Choose your languages, platforms and notifications.',
-    'apply-now': '🇩🇪 [Im Fahrerportal bewerben](https://lcatransport.com/bewerben?lang=de)\n'
-                 '🇬🇧 [Apply in the driver portal](https://lcatransport.com/bewerben?lang=en)',
+    'apply-now': '🇩🇪 [Im Fahrerportal bewerben](https://asphaltunion.com/bewerben?lang=de)\n'
+                 '🇬🇧 [Apply in the driver portal](https://asphaltunion.com/bewerben?lang=en)',
     'official-links': (
-        '**Official Links / Offizielle Links**\n🌐 Website: https://lcatransport.com\n'
-        '💬 Discord: https://discord.gg/yp2PFABAzh\n🚛 TruckersMP: https://truckersmp.com/vtc/89370\n'
-        '🚛 HaulMP: https://vtc.haulmp.com/lca\n\n'
+        '**Official Links / Offizielle Links**\n🌐 Website: https://asphaltunion.com\n'
 
-        '🇩🇪 [Fahrerportal](https://lcatransport.com/fahrerportal?lang=de) · Fahrtenbuch, ETS2-Client, Dispo, Abwesenheit und Feedback.\n'
-        '🇬🇧 [Driver portal](https://lcatransport.com/fahrerportal?lang=en) · Trip log, ETS2 client, dispatch, absences and feedback.\n'
-        '📅 [Termine / Events](https://lcatransport.com/fahrerportal?area=events) · '
-        '🎨 [Modbibliothek / Mod library](https://lcatransport.com/fahrerportal?area=mods) · '
-        '🛣️ [Mitfahrbörse / Ride board](https://lcatransport.com/fahrerportal?area=rides) · '
-        '🤝 [Partnerportal / Partner portal](https://lcatransport.com/fahrerportal?area=cooperation)'
+        '🇩🇪 [Fahrerportal](https://asphaltunion.com/fahrerportal?lang=de) · Fahrtenbuch, ETS2-Client, Dispo, Abwesenheit und Feedback.\n'
+        '🇬🇧 [Driver portal](https://asphaltunion.com/fahrerportal?lang=en) · Trip log, ETS2 client, dispatch, absences and feedback.\n'
+        '📅 [Termine / Events](https://asphaltunion.com/fahrerportal?area=events) · '
+        '🎨 [Modbibliothek / Mod library](https://asphaltunion.com/fahrerportal?area=mods) · '
+        '🛣️ [Mitfahrbörse / Ride board](https://asphaltunion.com/fahrerportal?area=rides) · '
+        '🤝 [Partnerportal / Partner portal](https://asphaltunion.com/fahrerportal?area=cooperation)'
     ),
     'create-ticket': '🇩🇪 Support-Ticket öffnen / 🇬🇧 Open a support ticket.',
 }
@@ -195,9 +226,9 @@ class RolePanel(discord.ui.View):
         to_add = [role(interaction.guild, n) for n in picked if role(interaction.guild, n) and role(interaction.guild, n) not in interaction.user.roles]
         to_remove = [r for r in interaction.user.roles if r.name in SELF and r.name not in picked]
         if to_add:
-            await interaction.user.add_roles(*to_add, reason='LCA self-role panel')
+            await interaction.user.add_roles(*to_add, reason='Asphalt Union self-role panel')
         if to_remove:
-            await interaction.user.remove_roles(*to_remove, reason='LCA self-role panel')
+            await interaction.user.remove_roles(*to_remove, reason='Asphalt Union self-role panel')
         await interaction.followup.send('✅ Rollen aktualisiert / Roles updated', ephemeral=True)
 
 
@@ -290,7 +321,7 @@ class PartnershipForm(TicketForm, title='Partnerschaftsanfrage / Partnership req
     partnership = discord.ui.TextInput(label='Art der Zusammenarbeit / Partnership type',
                                        placeholder='Konvois, gegenseitige Werbung, Fusion / Convoys, promotion, merger',
                                        max_length=80)
-    proposal = discord.ui.TextInput(label='Vorschlag für LCA / Proposal for LCA',
+    proposal = discord.ui.TextInput(label='Vorschlag für Asphalt Union / Proposal for Asphalt Union',
                                     placeholder='Was möchtet ihr gemeinsam machen? / What would you like to do together?',
                                     style=discord.TextStyle.paragraph, max_length=400)
     links = discord.ui.TextInput(label='Discord, Website oder VTC-Link / Links',
@@ -355,7 +386,7 @@ class ApplicationReview(discord.ui.View):
             except discord.NotFound:
                 return await interaction.followup.send('Mitglied nicht gefunden / Member not found', ephemeral=True)
             if (DB.execute('SELECT 1 FROM trials WHERE user_id=?', (owner_id,)).fetchone()
-                    or any(r.name in DRIVERS + ['LCA Member'] for r in member.roles)):
+                    or any(r.name in DRIVERS + ['Asphalt Union Member'] for r in member.roles)):
                 return await interaction.followup.send('Probezeit läuft bereits oder Fahrer ist aufgenommen / '
                                                        'Trial is already running or driver is already approved',
                                                        ephemeral=True)
@@ -422,12 +453,12 @@ class TicketPanel(discord.ui.View):
             clean = re.sub('[^a-z0-9-]', '-', kind.lower().replace(' ', '-'))
             c = await g.create_text_channel(f'ticket-{interaction.user.id}-{clean}',
                                             category=category, overwrites=permissions,
-                                            reason='LCA private support ticket')
+                                            reason='Asphalt Union private support ticket')
             DB.execute('INSERT INTO tickets VALUES (?,?,?,0)', (c.id, interaction.user.id, kind))
             if kind == APPLICATION_KIND:
                 applicant = role(g, 'Applicant')
                 if applicant and not is_staff(interaction.user, ACTIVE):
-                    await interaction.user.add_roles(applicant, reason='LCA application')
+                    await interaction.user.add_roles(applicant, reason='Asphalt Union application')
             if kind in TICKET_FORMS:
                 await publish_ticket_form_prompt(c, kind)
             else:
@@ -447,19 +478,20 @@ async def ensure_roles(g):
                       permissions=role_perms(name),
                       hoist=name in STAFF + DRIVERS + ['Trial Driver', 'VTC Partner', 'Community Member'],
                       mentionable=False)
-        if existing and APPLY_EXISTING and not existing.managed:
-            await existing.edit(**kwargs, reason='LCA authorized permission sync')
+        if existing and not existing.managed and (APPLY_EXISTING or existing.name != name):
+            updates = kwargs if APPLY_EXISTING else {}
+            await existing.edit(name=name, **updates, reason='Asphalt Union role configuration')
         elif not existing:
-            await g.create_role(name=name, **kwargs, reason='LCA initial bootstrap')
+            await g.create_role(name=name, **kwargs, reason='Asphalt Union initial bootstrap')
 
     # Assign the dedicated bot role when it is below the bot's managed role.
     if not DRY_RUN and g.me:
-        bot_role = role(g, 'LCA Bot')
+        bot_role = role(g, 'Asphalt Union Bot')
         if bot_role and bot_role not in g.me.roles and bot_role < g.me.top_role:
             try:
-                await g.me.add_roles(bot_role, reason='LCA bot bootstrap')
+                await g.me.add_roles(bot_role, reason='Asphalt Union bot bootstrap')
             except discord.HTTPException as exc:
-                LOG.warning('Could not assign LCA Bot role: %s', exc)
+                LOG.warning('Could not assign Asphalt Union Bot role: %s', exc)
 
 
 async def archive_portal_channels(g):
@@ -469,7 +501,7 @@ async def archive_portal_channels(g):
         for channel in category.channels
         if is_retired_fleet_category(category.name)
         or (isinstance(channel, discord.TextChannel)
-            and channel.name in PORTAL_ARCHIVE_CHANNELS.get(category.name, ()))
+            and channel.name in PORTAL_ARCHIVE_CHANNELS.get(MEMBER_CATEGORY if category.name == LEGACY_MEMBER_CATEGORY else category.name, ()))
     ]
     if DRY_RUN:
         for channel in channels:
@@ -492,7 +524,7 @@ async def archive_portal_channels(g):
                 else:
                     archived_count = len(archive.channels)
             await channel.edit(category=archive, overwrites=permissions,
-                               reason='LCA Discord channel consolidation; preserve history')
+                               reason='Asphalt Union Discord channel consolidation; preserve history')
             archived_count += 1
         except discord.HTTPException:
             LOG.exception('Could not archive channel %s', channel.id)
@@ -520,21 +552,26 @@ async def ensure_channels(g):
     await archive_portal_channels(g)
     for name, channels in CATS.items():
         cat = discord.utils.get(g.categories, name=name)
+        if cat is None and name == MEMBER_CATEGORY:
+            cat = discord.utils.get(g.categories, name=LEGACY_MEMBER_CATEGORY)
         LOG.info('%s CATEGORY %s', 'EXISTS' if cat else 'CREATE', name)
         if not DRY_RUN:
             if not cat:
                 cat = await g.create_category(name, overwrites=overwrites(g, ACCESS[name]))
-            elif APPLY_EXISTING:
-                await cat.edit(overwrites=overwrites(g, ACCESS[name]))
+            elif cat.name != name or APPLY_EXISTING:
+                settings = {'overwrites': overwrites(g, ACCESS[name])} if APPLY_EXISTING else {}
+                cat = await cat.edit(name=name, **settings)
         for raw in channels:
             voice = raw.startswith('v:')
             label = '🔊 ' + raw[2:] if voice else raw
             c = discord.utils.get(cat.channels, name=label) if cat else None
+            if c is None and cat and label == ABOUT_CHANNEL:
+                c = discord.utils.get(cat.text_channels, name=LEGACY_ABOUT_CHANNEL)
             LOG.info('%s %s %s', 'EXISTS' if c else 'CREATE', 'VOICE' if voice else 'TEXT', label)
             if DRY_RUN:
                 continue
             permissions = channel_rights(g, name, label)
-            if not c and name == 'LCA MEMBERS' and raw == 'v:Drivers Lounge 01':
+            if not c and name == 'ASPHALT UNION MEMBERS' and raw == 'v:Drivers Lounge 01':
                 previous = discord.utils.get(cat.voice_channels, name='🔊 Drivers Lounge')
                 if previous:
                     await previous.edit(name=label, overwrites=permissions)
@@ -542,8 +579,9 @@ async def ensure_channels(g):
             if not c:
                 make = g.create_voice_channel if voice else g.create_text_channel
                 await make(label, category=cat, overwrites=permissions)
-            elif APPLY_EXISTING:
-                await c.edit(overwrites=permissions)
+            elif c.name != label or APPLY_EXISTING:
+                settings = {'overwrites': permissions} if APPLY_EXISTING else {}
+                await c.edit(name=label, **settings)
 
     cat = discord.utils.get(g.categories, name='STAFF AREA')
     name = '🤖・command-reference'
@@ -556,53 +594,52 @@ async def ensure_channels(g):
         elif APPLY_EXISTING:
             await existing.edit(overwrites=permissions)
 
-MESSAGES['command-reference'] = "**🛠️ LCA Bot – Command Reference / Befehlsübersicht**\n\n`/trial member fleet` — 7 Tage Probezeit starten / Start 7-day trial (CEO, COO, HR)\n`/promote member` — Nach 7 Tagen aufnehmen / Approve after 7 days (CEO, COO, HR, responsible Fleet Manager)\n`/fleet member fleet` — Hauptflotte wechseln / Change primary fleet (CEO, COO, HR)\n`/absence on_leave` — Abwesenheit setzen / Toggle leave (LCA Member)\n`/close` — Ticket schließen / Close ticket (ticket owner or assigned staff)\n`/template` — Servervorlage aktualisieren / Sync server template (CEO, COO)\n\n**Flotten / Fleets:** Truck, Escort, Bus.\nBefehle im jeweiligen passenden Kanal ausführen / Run commands in the appropriate channel."
+MESSAGES['command-reference'] = "**🛠️ Asphalt Union Bot – Command Reference / Befehlsübersicht**\n\n`/trial member fleet` — 7 Tage Probezeit starten / Start 7-day trial (CEO, COO, HR)\n`/promote member` — Nach 7 Tagen aufnehmen / Approve after 7 days (CEO, COO, HR, responsible Fleet Manager)\n`/fleet member fleet` — Hauptflotte wechseln / Change primary fleet (CEO, COO, HR)\n`/absence on_leave` — Abwesenheit setzen / Toggle leave (Asphalt Union Member)\n`/close` — Ticket schließen / Close ticket (ticket owner or assigned staff)\n`/template` — Servervorlage aktualisieren / Sync server template (CEO, COO)\n\n**Flotten / Fleets:** Truck, Escort, Bus.\nBefehle im jeweiligen passenden Kanal ausführen / Run commands in the appropriate channel."
 
 
 
 OFFICIAL_MESSAGES = {
-    'about-lca': ["## 🇩🇪 Über LCA Transport Group\n\n🚛 **Dein Truck. Dein Abenteuer. Unser Team.**\n\nWillkommen bei der LCA Transport Group! Wir sind eine internationale virtuelle Spedition für Euro Truck Simulator 2 und TruckersMP mit Hauptsitz in Deutschland (Berlin/Bremen).\n\nOb gemütliche Landstraßen, lange Autobahnfahrten oder gemeinsame Konvois – bei uns verbindet uns die Leidenschaft für den virtuellen Transport.\n\n### 💙 Was dich bei uns erwartet:\n\n• **Entspanntes Fahren:** Fahre, wann du Zeit und Lust hast. Der Spaß steht im Vordergrund.\n• **Gemeinsam oder alleine:** Ob Singleplayer oder Multiplayer – du entscheidest.\n• **Gemeinsame Konvois:** Erkunde Europas Straßen zusammen mit anderen Fahrern.\n• **Eine starke Gemeinschaft:** Freundlichkeit, Zusammenhalt und gegenseitiger Respekt.\n• **Realistisches Fahren:** Professionalität statt Raserei.\n• **Internationale Community:** Gemeinsam unterwegs, unabhängig von Herkunft und Landesgrenzen.\n\n### 🛣️ Unsere Philosophie\n\nBei uns geht es nicht darum, möglichst schnell ans Ziel zu kommen. Wir legen Wert auf sauberes, realistisches und rücksichtsvolles Fahren.\n\nEgal, ob du gerade erst angefangen hast oder bereits tausende Kilometer hinter dir liegen – bei uns bist du herzlich willkommen!\n\n### 🔑 Bereit für deine nächste Tour?\n\nBewirb dich direkt über unser Firmenprofil und werde Teil der LCA Transport Group!\n\n🌐 Website: https://lcatransport.com\n\n**LCA Transport Group – Driven Beyond Borders.**", "## 🇬🇧 About LCA Transport Group\n\n🚛 **Your Truck. Your Adventure. Our Team.**\n\nWelcome to LCA Transport Group! We are an international virtual trucking company for Euro Truck Simulator 2 and TruckersMP, based in Germany (Berlin/Bremen).\n\nWhether it's peaceful country roads, long highway journeys or exciting convoys – we share a passion for virtual trucking.\n\n### 💙 What you can expect:\n\n• **Relaxed driving:** Drive whenever you have the time and feel like it. Enjoyment comes first.\n• **Solo or together:** Singleplayer or multiplayer – the choice is yours.\n• **Group convoys:** Explore European roads alongside fellow drivers.\n• **A strong community:** Friendliness, teamwork and mutual respect.\n• **Realistic driving:** Professionalism over racing.\n• **International community:** Bringing drivers together across borders.\n\n### 🛣️ Our philosophy\n\nIt's not about reaching your destination as quickly as possible. We value clean, realistic and respectful driving.\n\nWhether you're a beginner or an experienced driver with thousands of kilometres behind you – everyone is welcome!\n\n### 🔑 Ready for your next journey?\n\nApply directly through our company profile and become part of LCA Transport Group!\n\n🌐 Website: https://lcatransport.com\n\n**LCA Transport Group – Driven Beyond Borders.**"],
-    'rules': ["# 🇩🇪 Regelwerk\n\n## Allgemein\n\n- Das Mindestalter für die Mitgliedschaft beträgt 12 Jahre.\n- Respektiere alle Fahrer und Mitglieder.\n- Keine Beleidigungen oder toxisches Verhalten.\n- Kein unnötiges Drama.\n- Höre auf die Anweisungen des Managements und der Convoy Control.\n\n## Fahren\n\n- Keine Rennfahrer.\n- Kein gefährliches Überholen.\n- Abstand halten.\n- Konvois sauber und ruhig fahren.\n- Keine absichtlichen Crashes oder Rammen.\n- Geschwindigkeit dem Konvoi anpassen.\n- Realistisches Fahren wird bevorzugt.\n\n## Aktivität\n\n- Inaktive Mitglieder können entfernt werden.\n- Teilnahme an Konvois ist gerne gesehen.\n- Repräsentiere LCA Transport professionell.", "# 🇬🇧 Rules\n\n## General\n\n- You must be at least 12 years old to join.\n- Respect all drivers and members.\n- No insults or toxic behavior.\n- No unnecessary drama.\n- Follow instructions from management and convoy control.\n\n## Driving\n\n- No racing.\n- No dangerous overtaking.\n- Keep safe distance.\n- Drive calmly during convoys.\n- No intentional crashing or ramming.\n- Match the convoy speed.\n- Realistic driving is preferred.\n\n## Activity\n\n- Inactive members may be removed.\n- Participation in convoys is appreciated.\n- Represent LCA Transport professionally."],
+    'about-asphalt-union': ["## 🇩🇪 Über Asphalt Union\n\n🚛 **Dein Truck. Dein Abenteuer. Unser Team.**\n\nWillkommen bei der Asphalt Union! Wir sind eine internationale virtuelle Spedition für Euro Truck Simulator 2 und HaulMP mit Hauptsitz in Deutschland (Berlin/Bremen).\n\nOb gemütliche Landstraßen, lange Autobahnfahrten oder gemeinsame Konvois – bei uns verbindet uns die Leidenschaft für den virtuellen Transport.\n\n### 💙 Was dich bei uns erwartet:\n\n• **Entspanntes Fahren:** Fahre, wann du Zeit und Lust hast. Der Spaß steht im Vordergrund.\n• **Gemeinsam oder alleine:** Ob Singleplayer oder Multiplayer – du entscheidest.\n• **Gemeinsame Konvois:** Erkunde Europas Straßen zusammen mit anderen Fahrern.\n• **Eine starke Gemeinschaft:** Freundlichkeit, Zusammenhalt und gegenseitiger Respekt.\n• **Realistisches Fahren:** Professionalität statt Raserei.\n• **Internationale Community:** Gemeinsam unterwegs, unabhängig von Herkunft und Landesgrenzen.\n\n### 🛣️ Unsere Philosophie\n\nBei uns geht es nicht darum, möglichst schnell ans Ziel zu kommen. Wir legen Wert auf sauberes, realistisches und rücksichtsvolles Fahren.\n\nEgal, ob du gerade erst angefangen hast oder bereits tausende Kilometer hinter dir liegen – bei uns bist du herzlich willkommen!\n\n### 🔑 Bereit für deine nächste Tour?\n\nBewirb dich direkt über unser Firmenprofil und werde Teil der Asphalt Union!\n\n🌐 Website: https://asphaltunion.com\n\n**Asphalt Union – Driven Beyond Borders.**", "## 🇬🇧 About Asphalt Union\n\n🚛 **Your Truck. Your Adventure. Our Team.**\n\nWelcome to Asphalt Union! We are an international virtual trucking company for Euro Truck Simulator 2 and HaulMP, based in Germany (Berlin/Bremen).\n\nWhether it's peaceful country roads, long highway journeys or exciting convoys – we share a passion for virtual trucking.\n\n### 💙 What you can expect:\n\n• **Relaxed driving:** Drive whenever you have the time and feel like it. Enjoyment comes first.\n• **Solo or together:** Singleplayer or multiplayer – the choice is yours.\n• **Group convoys:** Explore European roads alongside fellow drivers.\n• **A strong community:** Friendliness, teamwork and mutual respect.\n• **Realistic driving:** Professionalism over racing.\n• **International community:** Bringing drivers together across borders.\n\n### 🛣️ Our philosophy\n\nIt's not about reaching your destination as quickly as possible. We value clean, realistic and respectful driving.\n\nWhether you're a beginner or an experienced driver with thousands of kilometres behind you – everyone is welcome!\n\n### 🔑 Ready for your next journey?\n\nApply directly through our company profile and become part of Asphalt Union!\n\n🌐 Website: https://asphaltunion.com\n\n**Asphalt Union – Driven Beyond Borders.**"],
+    'rules': ["# 🇩🇪 Regelwerk\n\n## Allgemein\n\n- Das Mindestalter für die Mitgliedschaft beträgt 12 Jahre.\n- Respektiere alle Fahrer und Mitglieder.\n- Keine Beleidigungen oder toxisches Verhalten.\n- Kein unnötiges Drama.\n- Höre auf die Anweisungen des Managements und der Convoy Control.\n\n## Fahren\n\n- Keine Rennfahrer.\n- Kein gefährliches Überholen.\n- Abstand halten.\n- Konvois sauber und ruhig fahren.\n- Keine absichtlichen Crashes oder Rammen.\n- Geschwindigkeit dem Konvoi anpassen.\n- Realistisches Fahren wird bevorzugt.\n\n## Aktivität\n\n- Inaktive Mitglieder können entfernt werden.\n- Teilnahme an Konvois ist gerne gesehen.\n- Repräsentiere Asphalt Union professionell.", "# 🇬🇧 Rules\n\n## General\n\n- You must be at least 12 years old to join.\n- Respect all drivers and members.\n- No insults or toxic behavior.\n- No unnecessary drama.\n- Follow instructions from management and convoy control.\n\n## Driving\n\n- No racing.\n- No dangerous overtaking.\n- Keep safe distance.\n- Drive calmly during convoys.\n- No intentional crashing or ramming.\n- Match the convoy speed.\n- Realistic driving is preferred.\n\n## Activity\n\n- Inactive members may be removed.\n- Participation in convoys is appreciated.\n- Represent Asphalt Union professionally."],
 }
 DB.execute('CREATE TABLE IF NOT EXISTS official_panels(channel_id INTEGER, part INTEGER, message_id INTEGER NOT NULL, PRIMARY KEY(channel_id, part))')
 
 
-async def publish_company_structure(g):
-    c = chan(g, 'company-structure')
-    path = DATA / 'company-structure.webp'
-    if not c or not path.is_file():
-        LOG.warning('Company structure image missing: %s', path)
+async def publish_brand_attachment(g, key, content, path=None):
+    channel = chan(g, key)
+    if not channel:
         return
-    saved = DB.execute('SELECT message_id FROM official_panels WHERE channel_id=? AND part=?', (c.id, 99)).fetchone()
+    saved = DB.execute('SELECT message_id FROM official_panels WHERE channel_id=? AND part=99',
+                       (channel.id,)).fetchone()
+    message = None
     if saved:
         try:
-            m = await c.fetch_message(saved[0])
-            if m.author.id == bot.user.id and m.attachments:
-                return
+            message = await channel.fetch_message(saved[0])
         except discord.NotFound:
             pass
-    m = await c.send(file=discord.File(path, filename='company-structure.webp'), allowed_mentions=discord.AllowedMentions.none(), silent=True)
-    DB.execute('INSERT OR REPLACE INTO official_panels VALUES (?,?,?)', (c.id, 99, m.id))
+    if message and message.author.id == bot.user.id:
+        if message.content == content and [item.filename for item in message.attachments] == ([path.name] if path else []):
+            return
+        attachments = [discord.File(path)] if path else []
+        await message.edit(content=content, attachments=attachments)
+        return
+    options = {'file': discord.File(path)} if path else {}
+    message = await channel.send(content, **options, silent=True)
+    DB.execute('INSERT OR REPLACE INTO official_panels VALUES (?,?,?)', (channel.id, 99, message.id))
+
+
+async def publish_company_structure(g):
+    # Replace the old branded attachment in its existing bot message.
+    c = chan(g, 'company-structure')
+    if c and DB.execute('SELECT 1 FROM official_panels WHERE channel_id=? AND part=99', (c.id,)).fetchone():
+        await publish_brand_attachment(g, 'company-structure',
+                                       '🌐 https://asphaltunion.com/flotten')
 
 
 async def publish_official_skins(g):
-    c = chan(g, 'official-skins')
-    path = Path(__file__).resolve().parent / 'official-skins.webp'
-    if not path.is_file():
-        path = DATA / 'official-skins.webp'
-    if not c or not path.is_file():
-        LOG.warning('Official skins image missing: %s', path)
-        return
-    saved = DB.execute('SELECT message_id FROM official_panels WHERE channel_id=? AND part=?', (c.id, 99)).fetchone()
-    if saved:
-        try:
-            m = await c.fetch_message(saved[0])
-            if m.author.id == bot.user.id and m.attachments:
-                return
-        except discord.NotFound:
-            pass
-    m = await c.send(file=discord.File(path, filename='official-skins.webp'), allowed_mentions=discord.AllowedMentions.none(), silent=True)
-    DB.execute('INSERT OR REPLACE INTO official_panels VALUES (?,?,?)', (c.id, 99, m.id))
+    path = Path(__file__).with_name('asphalt-union-official-skins.webp')
+    await publish_brand_attachment(g, 'official-skins',
+                                   '🎨 Asphalt Union · Scania & Auflieger / tractor & trailer', path)
 
 
 async def publish_panels(g):
@@ -637,7 +674,7 @@ async def publish_panels(g):
                 if existing.author.id == bot.user.id:
                     if key == 'apply-now' and (existing.content != text or existing.components):
                         await existing.edit(content=text, view=None)
-                    elif key in ('welcome', 'official-links', 'command-reference') and existing.content != text:
+                    elif key in ('welcome', 'official-links', 'command-reference', 'company-structure') and existing.content != text:
                         await existing.edit(content=text)
                     elif key == 'create-ticket':
                         existing_options = [option.label for row in existing.components
@@ -657,8 +694,12 @@ async def sync_template(g):
         # Only the code is needed. Avoid deserializing the template guild, whose
         # roles can have a null colors field in Discord's response.
         templates = await bot.http.guild_templates(g.id)
-        name = 'LCA Transport Group'
+        name = 'Asphalt Union'
         existing = next((template for template in templates if template['name'] == name), None)
+        if not existing:
+            existing = next((template for template in templates if template['name'] == 'LCA Transport Group'), None)
+            if existing:
+                await bot.http.edit_template(g.id, existing['code'], {'name': name})
         if existing:
             template = await bot.http.sync_template(g.id, existing['code'])
         else:
@@ -707,7 +748,7 @@ async def promote(interaction: discord.Interaction, member: discord.Member):
     remove = [r for r in member.roles if r.name in DRIVERS + ['Trial Driver', 'Applicant']]
     if remove:
         await member.remove_roles(*remove)
-    await member.add_roles(role(interaction.guild, 'LCA Member'), role(interaction.guild, row[0] + ' Driver'))
+    await member.add_roles(role(interaction.guild, 'Asphalt Union Member'), role(interaction.guild, row[0] + ' Driver'))
     DB.execute('DELETE FROM trials WHERE user_id=?', (member.id,))
     await audit(interaction.guild, 'promotions', f'{member.mention} → {row[0]} Driver')
     await interaction.followup.send('✅ Fahrer aufgenommen / Driver approved', ephemeral=True)
@@ -716,7 +757,7 @@ async def promote(interaction: discord.Interaction, member: discord.Member):
 @bot.tree.command(name='fleet', description='Hauptflotte ändern / Change primary fleet', guild=guild_commands)
 @app_commands.choices(fleet=[app_commands.Choice(name=f, value=f) for f in FLEETS])
 async def fleet(interaction: discord.Interaction, member: discord.Member, fleet: app_commands.Choice[str]):
-    if DRY_RUN or not is_staff(interaction.user, HR) or not any(r.name == 'LCA Member' for r in member.roles):
+    if DRY_RUN or not is_staff(interaction.user, HR) or not any(r.name == 'Asphalt Union Member' for r in member.roles):
         return await interaction.response.send_message('Keine Berechtigung / Not permitted', ephemeral=True)
     await interaction.response.defer(ephemeral=True)
     remove = [r for r in member.roles if r.name in DRIVERS]
@@ -729,7 +770,7 @@ async def fleet(interaction: discord.Interaction, member: discord.Member, fleet:
 
 @bot.tree.command(name='absence', description='Abwesenheit setzen / Toggle absence', guild=guild_commands)
 async def absence(interaction: discord.Interaction, on_leave: bool):
-    if DRY_RUN or not any(r.name == 'LCA Member' for r in interaction.user.roles):
+    if DRY_RUN or not any(r.name == 'Asphalt Union Member' for r in interaction.user.roles):
         return await interaction.response.send_message('Nur Mitglieder / Members only', ephemeral=True)
     await interaction.response.defer(ephemeral=True)
     marker = role(interaction.guild, 'On Leave')
@@ -761,7 +802,7 @@ async def close(interaction: discord.Interaction):
                                allowed_mentions=discord.AllowedMentions.none(), silent=True,
                                file=discord.File(io.BytesIO(content.encode()), filename=f'ticket-{interaction.channel_id}.txt'))
         try:
-            await interaction.channel.delete(reason=f'LCA ticket closed by {interaction.user.id}')
+            await interaction.channel.delete(reason=f'Asphalt Union ticket closed by {interaction.user.id}')
         except discord.HTTPException:
             LOG.exception('Could not delete ticket channel %s', interaction.channel_id)
             return await interaction.followup.send('Transkript gespeichert, Kanal konnte nicht gelöscht werden / Transcript saved, channel deletion failed', ephemeral=True)
@@ -798,7 +839,7 @@ def skin_embed(sid, uid, name, skin, starts, interval, due, title=None):
     e.add_field(name='Intervall / Billing', value='Monatlich / Monthly' if interval == 'monthly' else 'Jährlich / Yearly', inline=True)
     e.add_field(name='Nächste Verlängerung / Renewal', value=date.fromisoformat(due).strftime('%d.%m.%Y'), inline=False)
     e.add_field(name='Status', value=f'{status} · {abs(remaining)} Tage / days' if remaining else status, inline=False)
-    e.set_footer(text=f'LCA Transport Group • HaulMP • Slot #{sid}')
+    e.set_footer(text=f'Asphalt Union • HaulMP • Slot #{sid}')
     return e
 
 class SkinGroup(app_commands.Group):
@@ -835,7 +876,7 @@ async def skin_list(interaction: discord.Interaction):
         return await interaction.followup.send('Keine aktiven Skin-Slots / No active slots', ephemeral=True)
     due_count = sum(row[6] <= date.today().isoformat() for row in rows)
     overview = discord.Embed(title='📋 HaulMP Skin-Slots', description=f'**{len(rows)}** aktive Slots / active slots · **{due_count}** fällig / due', color=0x3498db)
-    overview.set_footer(text='LCA Transport Group • Executive Office • Nach Fälligkeit sortiert')
+    overview.set_footer(text='Asphalt Union • Executive Office • Nach Fälligkeit sortiert')
     await interaction.followup.send(embed=overview, ephemeral=True)
     for i in range(0,len(rows),5):
         await interaction.followup.send(embeds=[skin_embed(*row) for row in rows[i:i+5]], ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
@@ -885,7 +926,7 @@ async def on_member_join(member):
     if not DRY_RUN and member.guild.id == GUILD_ID and not member.bot:
         guest = role(member.guild, 'Guest')
         if guest:
-            await member.add_roles(guest, reason='LCA onboarding')
+            await member.add_roles(guest, reason='Asphalt Union onboarding')
         await audit(member.guild, 'member-logs', f'Joined / Beigetreten: {member.mention} ({member.name}, ID: {member.id})')
 
 
@@ -927,6 +968,15 @@ async def sync_portal_roles():
         LOG.warning('Portal role snapshot unavailable (%s via %s); keeping Discord roles',
                     type(exc).__name__, 'Docker network' if FLEET_PORTAL_SYNC_URL else 'public URL')
         return
+    if FLEET_PORTAL_URL == 'https://asphaltunion.com':
+        with DB:
+            DB.execute(
+                'INSERT OR IGNORE INTO portal_managed_roles SELECT ?, guild_id, user_id, role_id '
+                'FROM portal_managed_roles WHERE origin=? AND guild_id=?',
+                (FLEET_PORTAL_URL, LEGACY_PORTAL_ORIGIN, guild.id),
+            )
+            DB.execute('DELETE FROM portal_managed_roles WHERE origin=? AND guild_id=?',
+                       (LEGACY_PORTAL_ORIGIN, guild.id))
     completed_role_removals.clear()
     for job, user_id in removals.items():
         try:
@@ -966,8 +1016,9 @@ async def on_ready():
         LOG.error('Guild %s not found: check GUILD_ID and bot invitation', GUILD_ID)
         return
     bot._lca_initialized = True
-    LOG.info('LCA bot connected to %s; DRY_RUN=%s APPLY_EXISTING=%s', g.name, DRY_RUN, APPLY_EXISTING)
+    LOG.info('Asphalt Union bot connected to %s; DRY_RUN=%s APPLY_EXISTING=%s', g.name, DRY_RUN, APPLY_EXISTING)
     try:
+        await rebrand_guild(g)
         await ensure_roles(g)
         await ensure_channels(g)
         if DRY_RUN:
@@ -987,8 +1038,8 @@ async def on_ready():
         reminders.start()
         if FLEET_PORTAL_URL and FLEET_BOT_SYNC_SECRET and not sync_portal_roles.is_running():
             sync_portal_roles.start()
-        await audit(g, 'system-status', '✅ LCA Discord Bot online')
-        LOG.info('LCA Discord Bot ready')
+        await audit(g, 'system-status', '✅ Asphalt Union Discord Bot online')
+        LOG.info('Asphalt Union Discord Bot ready')
     except Exception:
         bot._lca_initialized = False
         LOG.exception('Bootstrap failed; fix permissions and restart container')
