@@ -6,12 +6,12 @@ GROUP = ['Human Resources Manager', 'Community Manager', 'Event Manager', 'Media
 MANAGERS = [f + ' Fleet Manager' for f in FLEETS]
 DISPATCH = [f + ' Dispatcher' for f in FLEETS]
 DRIVERS = [f + ' Driver' for f in FLEETS]
-MEMBERS = ['Asphalt Union Veteran', 'Asphalt Union Member', 'Trial Driver', 'VTC Partner', 'Applicant', 'Community Member', 'Guest', 'On Leave']
+MEMBERS = ['Asphalt Union Veteran', 'AU Member', 'Trial Driver', 'VTC Partner', 'Applicant', 'Community Member', 'Guest', 'On Leave']
 SELF = ['German', 'English', 'HaulMP', 'TruckersMP', 'Convoy Ping', 'Event Ping', 'News Ping', 'Media Ping']
 ROLES = EXEC + GROUP + MANAGERS + DISPATCH + ['Asphalt Union Bot'] + DRIVERS + MEMBERS + SELF
 STAFF = EXEC + GROUP + MANAGERS + DISPATCH
 HR = EXEC + ['Human Resources Manager']
-ACTIVE = STAFF + DRIVERS + ['Asphalt Union Member', 'Trial Driver']
+ACTIVE = STAFF + DRIVERS + ['AU Member', 'Trial Driver']
 COMM = ACTIVE + ['Community Member', 'Applicant', 'VTC Partner']
 COLORS = dict(zip(EXEC + GROUP, [0xe74c3c, 0xe67e22, 0x9b59b6, 0x8e44ad, 0x16a085, 0xd35400]))
 for f, color in zip(FLEETS, [0x3498db, 0xf1c40f, 0x2ecc71]):

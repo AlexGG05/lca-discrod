@@ -51,9 +51,9 @@ guild_commands = discord.Object(id=GUILD_ID)
 
 
 LEGACY_ROLES = {
-    'Asphalt Union Member': 'LCA Member',
-    'Asphalt Union Veteran': 'LCA Veteran',
-    'Asphalt Union Bot': 'LCA Bot',
+    'AU Member': ('LCA Member', 'Asphalt Union Member'),
+    'Asphalt Union Veteran': ('LCA Veteran',),
+    'Asphalt Union Bot': ('LCA Bot',),
 }
 LEGACY_MEMBER_CATEGORY = 'LCA MEMBERS'
 MEMBER_CATEGORY = 'ASPHALT UNION MEMBERS'
@@ -63,9 +63,12 @@ LEGACY_PORTAL_ORIGIN = 'https://lcatransport.com'
 
 
 def role(g, name):
-    current = discord.utils.get(g.roles, name=name)
-    old = LEGACY_ROLES.get(name)
-    return current or (discord.utils.get(g.roles, name=old) if old else None)
+    names = (name, *LEGACY_ROLES.get(name, ()))
+    for candidate in names:
+        for existing in g.roles:
+            if existing.name.strip().casefold() == candidate.casefold():
+                return existing
+    return None
 
 
 def chan(g, key):
@@ -387,7 +390,7 @@ class ApplicationReview(discord.ui.View):
             except discord.NotFound:
                 return await interaction.followup.send('Mitglied nicht gefunden / Member not found', ephemeral=True)
             if (DB.execute('SELECT 1 FROM trials WHERE user_id=?', (owner_id,)).fetchone()
-                    or any(r.name in DRIVERS + ['Asphalt Union Member'] for r in member.roles)):
+                    or any(r.name in DRIVERS + ['AU Member'] for r in member.roles)):
                 return await interaction.followup.send('Probezeit läuft bereits oder Fahrer ist aufgenommen / '
                                                        'Trial is already running or driver is already approved',
                                                        ephemeral=True)
@@ -479,11 +482,17 @@ async def ensure_roles(g):
                       permissions=role_perms(name),
                       hoist=name in STAFF + DRIVERS + ['Trial Driver', 'VTC Partner', 'Community Member'],
                       mentionable=False)
-        if existing and not existing.managed and (APPLY_EXISTING or existing.name != name):
-            updates = kwargs if APPLY_EXISTING else {}
-            await existing.edit(name=name, **updates, reason='Asphalt Union role configuration')
-        elif not existing:
-            await g.create_role(name=name, **kwargs, reason='Asphalt Union initial bootstrap')
+        try:
+            if existing and not existing.managed and (APPLY_EXISTING or existing.name != name):
+                updates = kwargs if APPLY_EXISTING else {}
+                previous_name = existing.name
+                await existing.edit(name=name, **updates, reason='Asphalt Union role configuration')
+                if previous_name != name:
+                    LOG.info('Renamed role %s to %s (ID %s)', previous_name, name, existing.id)
+            elif not existing:
+                await g.create_role(name=name, **kwargs, reason='Asphalt Union initial bootstrap')
+        except discord.HTTPException as exc:
+            LOG.warning('Could not update role %s (HTTP %s); check Manage Roles and bot hierarchy', name, exc.status)
 
     # Assign the dedicated bot role when it is below the bot's managed role.
     if not DRY_RUN and g.me:
@@ -595,7 +604,7 @@ async def ensure_channels(g):
         elif APPLY_EXISTING:
             await existing.edit(overwrites=permissions)
 
-MESSAGES['command-reference'] = "**🛠️ Asphalt Union Bot – Command Reference / Befehlsübersicht**\n\n`/trial member fleet` — 7 Tage Probezeit starten / Start 7-day trial (CEO, COO, HR)\n`/promote member` — Nach 7 Tagen aufnehmen / Approve after 7 days (CEO, COO, HR, responsible Fleet Manager)\n`/fleet member fleet` — Hauptflotte wechseln / Change primary fleet (CEO, COO, HR)\n`/absence on_leave` — Abwesenheit setzen / Toggle leave (Asphalt Union Member)\n`/close` — Ticket schließen / Close ticket (ticket owner or assigned staff)\n`/template` — Servervorlage aktualisieren / Sync server template (CEO, COO)\n\n**Flotten / Fleets:** Truck, Escort, Bus.\nBefehle im jeweiligen passenden Kanal ausführen / Run commands in the appropriate channel."
+MESSAGES['command-reference'] = "**🛠️ Asphalt Union Bot – Command Reference / Befehlsübersicht**\n\n`/trial member fleet` — 7 Tage Probezeit starten / Start 7-day trial (CEO, COO, HR)\n`/promote member` — Nach 7 Tagen aufnehmen / Approve after 7 days (CEO, COO, HR, responsible Fleet Manager)\n`/fleet member fleet` — Hauptflotte wechseln / Change primary fleet (CEO, COO, HR)\n`/absence on_leave` — Abwesenheit setzen / Toggle leave (AU Member)\n`/close` — Ticket schließen / Close ticket (ticket owner or assigned staff)\n`/template` — Servervorlage aktualisieren / Sync server template (CEO, COO)\n\n**Flotten / Fleets:** Truck, Escort, Bus.\nBefehle im jeweiligen passenden Kanal ausführen / Run commands in the appropriate channel."
 
 
 
@@ -618,11 +627,23 @@ async def publish_brand_attachment(g, key, content, path=None):
             message = await channel.fetch_message(saved[0])
         except discord.NotFound:
             pass
+    if not message or message.author.id != bot.user.id:
+        previous_filename = f'{key}.webp'
+        async for candidate in channel.history(limit=75):
+            if candidate.author.id == bot.user.id and any(
+                attachment.filename in (previous_filename, path.name if path else previous_filename)
+                for attachment in candidate.attachments
+            ):
+                message = candidate
+                break
+    if not path and (not message or message.author.id != bot.user.id):
+        return
     if message and message.author.id == bot.user.id:
         if message.content == content and [item.filename for item in message.attachments] == ([path.name] if path else []):
             return
         attachments = [discord.File(path)] if path else []
         await message.edit(content=content, attachments=attachments)
+        DB.execute('INSERT OR REPLACE INTO official_panels VALUES (?,?,?)', (channel.id, 99, message.id))
         return
     options = {'file': discord.File(path)} if path else {}
     message = await channel.send(content, **options, silent=True)
@@ -631,10 +652,7 @@ async def publish_brand_attachment(g, key, content, path=None):
 
 async def publish_company_structure(g):
     # Replace the old branded attachment in its existing bot message.
-    c = chan(g, 'company-structure')
-    if c and DB.execute('SELECT 1 FROM official_panels WHERE channel_id=? AND part=99', (c.id,)).fetchone():
-        await publish_brand_attachment(g, 'company-structure',
-                                       '🌐 https://asphaltunion.com/flotten')
+    await publish_brand_attachment(g, 'company-structure', '🌐 https://asphaltunion.com/flotten')
 
 
 async def publish_official_skins(g):
@@ -643,51 +661,70 @@ async def publish_official_skins(g):
                                    '🎨 Asphalt Union · Scania & Auflieger / tractor & trailer', path)
 
 
+def matches_legacy_panel(key, content, expected):
+    first_line = content.splitlines()[0] if content else ''
+    target_line = expected.splitlines()[0]
+    if first_line == target_line:
+        return True
+    if key in ('welcome', 'about-asphalt-union', 'command-reference'):
+        return first_line.replace('LCA Transport Group', 'Asphalt Union').replace(
+            'LCA Transport', 'Asphalt Union').replace('LCA Bot', 'Asphalt Union Bot') == target_line
+    if key == 'apply-now':
+        return first_line.startswith('🇩🇪 Bewerben /')
+    return False
+
+
+async def find_bot_panel(channel, saved, key, text):
+    if saved:
+        try:
+            message = await channel.fetch_message(saved[0])
+            if message.author.id == bot.user.id:
+                return message
+        except discord.NotFound:
+            pass
+    async for message in channel.history(limit=75):
+        if message.author.id == bot.user.id and matches_legacy_panel(key, message.content, text):
+            return message
+    return None
+
+
 async def publish_panels(g):
     for key, text in MESSAGES.items():
-        c = chan(g, key)
-        if not c:
+        channel = chan(g, key)
+        if not channel:
             continue
-        if key in OFFICIAL_MESSAGES:
-            for part, body in enumerate(OFFICIAL_MESSAGES[key]):
-                assert len(body.encode('utf-16-le')) // 2 <= 2000
-                saved = DB.execute('SELECT message_id FROM official_panels WHERE channel_id=? AND part=?', (c.id, part)).fetchone()
-                if not saved and part == 0:
-                    saved = DB.execute('SELECT message_id FROM panels WHERE channel_id=?', (c.id,)).fetchone()
-                m = None
-                if saved:
-                    try:
-                        m = await c.fetch_message(saved[0])
-                    except discord.NotFound:
-                        pass
-                if m and m.author.id == bot.user.id:
-                    if m.content != body:
-                        await m.edit(content=body)
-                else:
-                    m = await c.send(body)
-                DB.execute('INSERT OR REPLACE INTO official_panels VALUES (?,?,?)', (c.id, part, m.id))
-            continue
-        view = RolePanel() if key == 'select-roles' else TicketPanel() if key == 'create-ticket' else None
-        saved = DB.execute('SELECT message_id FROM panels WHERE channel_id=?', (c.id,)).fetchone()
-        if saved:
-            try:
-                existing = await c.fetch_message(saved[0])
-                if existing.author.id == bot.user.id:
-                    if key == 'apply-now' and (existing.content != text or existing.components):
-                        await existing.edit(content=text, view=None)
-                    elif key in ('welcome', 'official-links', 'command-reference', 'company-structure') and existing.content != text:
-                        await existing.edit(content=text)
-                    elif key == 'create-ticket':
-                        existing_options = [option.label for row in existing.components
-                                            for item in row.children
-                                            for option in getattr(item, 'options', ())]
-                        if existing_options != [name for name in TICKETS if name not in PORTAL_TICKETS]:
-                            await existing.edit(content=text, view=view)
+        try:
+            if key in OFFICIAL_MESSAGES:
+                for part, body in enumerate(OFFICIAL_MESSAGES[key]):
+                    assert len(body.encode('utf-16-le')) // 2 <= 2000
+                    saved = DB.execute('SELECT message_id FROM official_panels WHERE channel_id=? AND part=?',
+                                       (channel.id, part)).fetchone()
+                    message = await find_bot_panel(channel, saved, key, body)
+                    if message and message.content != body:
+                        await message.edit(content=body)
+                    if not message:
+                        message = await channel.send(body)
+                    DB.execute('INSERT OR REPLACE INTO official_panels VALUES (?,?,?)',
+                               (channel.id, part, message.id))
                 continue
-            except discord.NotFound:
-                DB.execute('DELETE FROM panels WHERE channel_id=?', (c.id,))
-        m = await c.send(text, view=view)
-        DB.execute('INSERT OR REPLACE INTO panels VALUES (?,?)', (c.id, m.id))
+
+            view = RolePanel() if key == 'select-roles' else TicketPanel() if key == 'create-ticket' else None
+            saved = DB.execute('SELECT message_id FROM panels WHERE channel_id=?', (channel.id,)).fetchone()
+            message = await find_bot_panel(channel, saved, key, text)
+            if not message:
+                message = await channel.send(text, view=view)
+            elif key == 'apply-now' and (message.content != text or message.components):
+                await message.edit(content=text, view=None)
+            elif key == 'create-ticket':
+                options = [option.label for row in message.components for item in row.children
+                           for option in getattr(item, 'options', ())]
+                if options != [name for name in TICKETS if name not in PORTAL_TICKETS]:
+                    await message.edit(content=text, view=view)
+            elif message.content != text:
+                await message.edit(content=text)
+            DB.execute('INSERT OR REPLACE INTO panels VALUES (?,?)', (channel.id, message.id))
+        except discord.HTTPException as exc:
+            LOG.warning('Could not publish panel %s in channel %s (HTTP %s)', key, channel.id, exc.status)
 
 
 async def sync_template(g):
@@ -749,7 +786,7 @@ async def promote(interaction: discord.Interaction, member: discord.Member):
     remove = [r for r in member.roles if r.name in DRIVERS + ['Trial Driver', 'Applicant']]
     if remove:
         await member.remove_roles(*remove)
-    await member.add_roles(role(interaction.guild, 'Asphalt Union Member'), role(interaction.guild, row[0] + ' Driver'))
+    await member.add_roles(role(interaction.guild, 'AU Member'), role(interaction.guild, row[0] + ' Driver'))
     DB.execute('DELETE FROM trials WHERE user_id=?', (member.id,))
     await audit(interaction.guild, 'promotions', f'{member.mention} → {row[0]} Driver')
     await interaction.followup.send('✅ Fahrer aufgenommen / Driver approved', ephemeral=True)
@@ -758,7 +795,7 @@ async def promote(interaction: discord.Interaction, member: discord.Member):
 @bot.tree.command(name='fleet', description='Hauptflotte ändern / Change primary fleet', guild=guild_commands)
 @app_commands.choices(fleet=[app_commands.Choice(name=f, value=f) for f in FLEETS])
 async def fleet(interaction: discord.Interaction, member: discord.Member, fleet: app_commands.Choice[str]):
-    if DRY_RUN or not is_staff(interaction.user, HR) or not any(r.name == 'Asphalt Union Member' for r in member.roles):
+    if DRY_RUN or not is_staff(interaction.user, HR) or not any(r.name == 'AU Member' for r in member.roles):
         return await interaction.response.send_message('Keine Berechtigung / Not permitted', ephemeral=True)
     await interaction.response.defer(ephemeral=True)
     remove = [r for r in member.roles if r.name in DRIVERS]
@@ -771,7 +808,7 @@ async def fleet(interaction: discord.Interaction, member: discord.Member, fleet:
 
 @bot.tree.command(name='absence', description='Abwesenheit setzen / Toggle absence', guild=guild_commands)
 async def absence(interaction: discord.Interaction, on_leave: bool):
-    if DRY_RUN or not any(r.name == 'Asphalt Union Member' for r in interaction.user.roles):
+    if DRY_RUN or not any(r.name == 'AU Member' for r in interaction.user.roles):
         return await interaction.response.send_message('Nur Mitglieder / Members only', ephemeral=True)
     await interaction.response.defer(ephemeral=True)
     marker = role(interaction.guild, 'On Leave')
@@ -1021,7 +1058,10 @@ async def on_ready():
     try:
         await rebrand_guild(g)
         await ensure_roles(g)
-        await ensure_channels(g)
+        try:
+            await ensure_channels(g)
+        except discord.HTTPException as exc:
+            LOG.warning('Channel setup incomplete (HTTP %s); continuing with existing channels', exc.status)
         if DRY_RUN:
             LOG.info('Dry-run completed, no Discord objects changed.')
             return
@@ -1033,8 +1073,11 @@ async def on_ready():
             await publish_existing_ticket_form_prompts(g)
         await bot.tree.sync(guild=guild_commands)
         await publish_panels(g)
-        await publish_company_structure(g)
-        await publish_official_skins(g)
+        for publish in (publish_company_structure, publish_official_skins):
+            try:
+                await publish(g)
+            except discord.HTTPException as exc:
+                LOG.warning('Could not update %s (HTTP %s)', publish.__name__, exc.status)
         await sync_template(g)
         reminders.start()
         if FLEET_PORTAL_URL and FLEET_BOT_SYNC_SECRET and not sync_portal_roles.is_running():

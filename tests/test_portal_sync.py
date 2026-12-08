@@ -12,7 +12,7 @@ from portal_sync import PortalHTTPError, apply_member_roles, fetch_roles, remove
 
 class PortalSyncTest(unittest.IsolatedAsyncioTestCase):
     def test_posts_role_catalogue_and_reads_assignments(self):
-        role = SimpleNamespace(id=123456789012345678, name='Asphalt Union Member', is_assignable=lambda: True)
+        role = SimpleNamespace(id=123456789012345678, name='AU Member', is_assignable=lambda: True)
         permissions = SimpleNamespace(manage_roles=True)
         guild = SimpleNamespace(roles=[role], me=SimpleNamespace(guild_permissions=permissions))
         roles = role_catalogue(guild)
@@ -29,7 +29,7 @@ class PortalSyncTest(unittest.IsolatedAsyncioTestCase):
         req = opener.open.call_args.args[0]
         self.assertEqual(req.get_method(), 'POST')
         self.assertEqual(json.loads(req.data), {
-            'roles': [{'id': str(role.id), 'name': 'Asphalt Union Member', 'assignable': True}],
+            'roles': [{'id': str(role.id), 'name': 'AU Member', 'assignable': True}],
         })
 
     def test_docker_sync_uses_only_the_private_service_alias_without_proxy(self):
