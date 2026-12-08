@@ -197,6 +197,7 @@ MESSAGES = {
                  '🇬🇧 [Apply in the driver portal](https://asphaltunion.com/bewerben?lang=en)',
     'official-links': (
         '**Official Links / Offizielle Links**\n🌐 Website: https://asphaltunion.com\n'
+        '🚛 [Asphalt Union auf HaulMP](https://vtc.haulmp.com/aun)\n\n'
 
         '🇩🇪 [Fahrerportal](https://asphaltunion.com/fahrerportal?lang=de) · Fahrtenbuch, ETS2-Client, Dispo, Abwesenheit und Feedback.\n'
         '🇬🇧 [Driver portal](https://asphaltunion.com/fahrerportal?lang=en) · Trip log, ETS2 client, dispatch, absences and feedback.\n'
