@@ -39,10 +39,18 @@ class NoRedirect(HTTPRedirectHandler):
 
 def role_catalogue(guild):
     can_manage_roles = guild.me is not None and guild.me.guild_permissions.manage_roles
-    return [
-        {'id': str(role.id), 'name': role.name, 'assignable': can_manage_roles and role.is_assignable()}
-        for role in guild.roles
-    ]
+    catalogue = []
+    for role in guild.roles:
+        name = role.name
+        # A portal release deployed before the rebrand still matches this name.
+        if name.strip().casefold() in ('au member', 'lca member'):
+            name = 'Asphalt Union Member'
+        catalogue.append({
+            'id': str(role.id),
+            'name': name,
+            'assignable': can_manage_roles and role.is_assignable(),
+        })
+    return catalogue
 
 
 def fetch_roles(origin, secret, roles, sync_origin="", completed=()):

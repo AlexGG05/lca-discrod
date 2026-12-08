@@ -29,7 +29,7 @@ class PortalSyncTest(unittest.IsolatedAsyncioTestCase):
         req = opener.open.call_args.args[0]
         self.assertEqual(req.get_method(), 'POST')
         self.assertEqual(json.loads(req.data), {
-            'roles': [{'id': str(role.id), 'name': 'AU Member', 'assignable': True}],
+            'roles': [{'id': str(role.id), 'name': 'Asphalt Union Member', 'assignable': True}],
         })
 
     def test_docker_sync_uses_only_the_private_service_alias_without_proxy(self):
